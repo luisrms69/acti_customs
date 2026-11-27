@@ -11,6 +11,8 @@ Idempotente por `item_code`: si el Item ya existe se reutiliza y solo se actuali
 (item_name/description/product_title); las dimensiones son parte del item_code y no cambian.
 """
 
+import re
+
 import frappe
 
 from acti_customs.acti_customizations.microsoft.keys import build_display_name_capped, build_item_code
@@ -63,6 +65,41 @@ def _display_name(row):
 	)
 
 
+# Adaptador de periodicidad: TRADUCE los atributos Microsoft (compromiso/facturación) al modelo
+# económico GENÉRICO de erpnext_proposals. No introduce lógica Microsoft en el motor: solo puebla los
+# campos estándar del Item (proposal_economic_behavior/billing_interval/billing_interval_count/
+# commitment_months) que el resolver genérico consume para CUALQUIER producto.
+_MS_BILLING_TO_INTERVAL = {
+	"Annual": ("Year", 1),
+	"Monthly": ("Month", 1),
+	"Triennial": ("Year", 3),
+	"Biennial": ("Year", 2),
+}
+
+
+def _ms_term_to_months(term_duration):
+	"""Compromiso en meses desde un TermDuration ISO-8601 Microsoft (P1Y→12, P3Y→36, P1M→1, P1D→1)."""
+	if not term_duration:
+		return None
+	m = re.fullmatch(r"P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)D)?", str(term_duration).strip())
+	if not m:
+		return None
+	y, mo, d = (int(x) if x else 0 for x in m.groups())
+	months = y * 12 + mo + (1 if d and not (y or mo) else 0)
+	return months or None
+
+
+def periodicity_from_ms(term_duration, billing_plan):
+	"""Función PURA (sin BD): (behavior, interval, interval_count, commitment_months) desde los atributos
+	Microsoft. `OneTime`/vacío → one_time (cargo único, sin recurrencia). Resto → recurring con la cadencia
+	de facturación y el compromiso del TermDuration. Este es el ÚNICO punto con conocimiento de Microsoft."""
+	bp = (billing_plan or "").strip()
+	if bp in ("", "OneTime", "One Time"):
+		return ("one_time", None, None, None)
+	interval, count = _MS_BILLING_TO_INTERVAL.get(bp, ("Month", 1))
+	return ("recurring", interval, count, _ms_term_to_months(term_duration))
+
+
 def _apply_metadata(item, row):
 	"""Aplica metadata mutable/estructurada de la fila al Item (sin tocar identidad)."""
 	item.item_name = _display_name(row)
@@ -72,6 +109,15 @@ def _apply_metadata(item, row):
 		item.set(item_field, row.get(row_field))
 	if item.meta.has_field(SAT_FIELD) and not item.get(SAT_FIELD):
 		item.set(SAT_FIELD, SAT_PRODUCTO_SERVICIO)
+	# Adaptador → atributos genéricos de periodicidad (si erpnext_proposals los expone).
+	if item.meta.has_field("proposal_economic_behavior"):
+		beh, interval, count, commit = periodicity_from_ms(
+			row.get("term_duration"), row.get("billing_plan")
+		)
+		item.proposal_economic_behavior = beh
+		item.proposal_billing_interval = interval or ""
+		item.proposal_billing_interval_count = count or 0
+		item.proposal_commitment_months = commit or 0
 
 
 def _build_item(row, item_code):
