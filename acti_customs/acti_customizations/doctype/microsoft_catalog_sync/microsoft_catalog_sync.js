@@ -21,42 +21,43 @@ frappe.ui.form.on("Microsoft Catalog Sync", {
 		if (!frm.doc.target_company && frappe.defaults.get_default("company")) {
 			frm.set_value("target_company", frappe.defaults.get_default("company"));
 		}
-		const run = (dry_run) => {
+
+		// Precondiciones comunes: archivo adjunto + fecha del catálogo manual autoritativa (ADR-0005).
+		const preconditions_ok = () => {
 			if (!frm.doc.catalog_file) {
 				frappe.msgprint(__("Adjunte primero el archivo .xlsx del catalogo."));
+				return false;
+			}
+			if (!frm.doc.catalog_period) {
+				frappe.msgprint(
+					__(
+						"Capture la 'Fecha del catalogo' (captura manual autoritativa) antes de continuar."
+					)
+				);
+				return false;
+			}
+			return true;
+		};
+
+		// Persiste el Single ANTES de ejecutar, para que lo que el usuario capturó (archivo, fecha,
+		// Company) coincida EXACTAMENTE con lo que lee el backend (que lee el Single persistido). El
+		// guardado es automático: el usuario NO tiene que recordar guardar.
+		const save_then = (fn) => {
+			const proceed = () => {
+				try {
+					const p = fn();
+					if (p && typeof p.catch === "function") p.catch(() => frappe.dom.unfreeze());
+				} catch (e) {
+					frappe.dom.unfreeze();
+				}
+			};
+			if (!frm.is_dirty()) {
+				proceed();
 				return;
 			}
-			const label = dry_run ? __("Dry Run") : __("Aplicando catalogo");
-			frappe.dom.freeze(label + "...");
-			frappe
-				.call({
-					method: "acti_customs.acti_customizations.microsoft.sync.run_sync_from_single",
-					args: { dry_run: dry_run ? 1 : 0 },
-				})
-				.then((r) => {
-					frappe.dom.unfreeze();
-					const data = r && r.message;
-					if (!data) {
-						// El servidor respondió sin resultados: avisar explícitamente (nunca silencio).
-						frappe.msgprint({
-							title: __("Sincronización catálogo Microsoft"),
-							indicator: "orange",
-							message: __("El servidor no devolvió resultados para mostrar."),
-						});
-						return;
-					}
-					// Mostrar SIEMPRE el reporte. reload_doc (refresca last_run_*) es secundario y no debe
-					// impedir el diálogo: se dispara después y cualquier fallo suyo se ignora, no tapa el mensaje.
-					frappe.msgprint(acti_customs.ms_catalog_sync.render_report(data));
-					try {
-						const p = frm.reload_doc();
-						if (p && typeof p.catch === "function") p.catch(() => {});
-					} catch (e) {
-						// no-op: el reporte ya se mostró
-					}
-				})
+			frm.save()
+				.then(proceed)
 				.catch((e) => {
-					// NUNCA tragar el error en silencio: mostrar un mensaje comprensible (requisito del reporte).
 					frappe.dom.unfreeze();
 					const detail =
 						e && (e.message || e._server_messages)
@@ -65,20 +66,205 @@ frappe.ui.form.on("Microsoft Catalog Sync", {
 							  "</pre>"
 							: "";
 					frappe.msgprint({
-						title: __("Sincronización catálogo Microsoft — error"),
+						title: __("No se pudo guardar el formulario"),
 						indicator: "red",
-						message: __("No se pudo completar la operación.") + detail,
+						message: __("Revise los campos y reintente.") + detail,
 					});
 				});
 		};
 
-		frm.add_custom_button(__("Dry Run"), () => run(true));
-		frm.add_custom_button(__("Aplicar catalogo"), () => {
-			frappe.confirm(
-				__("Esto creara/actualizara Items y sus precios (Buying Item Price). Continuar?"),
-				() => run(false)
+		const run = (dry_run, extra) => {
+			const label = dry_run ? __("Dry Run") : __("Aplicando catalogo");
+			frappe.dom.freeze(label + "...");
+			save_then(() =>
+				frappe
+					.call({
+						method: "acti_customs.acti_customizations.microsoft.sync.run_sync_from_single",
+						args: Object.assign({ dry_run: dry_run ? 1 : 0 }, extra || {}),
+					})
+					.then((r) => {
+						frappe.dom.unfreeze();
+						const data = r && r.message;
+						if (!data) {
+							// El servidor respondió sin resultados: avisar explícitamente (nunca silencio).
+							frappe.msgprint({
+								title: __("Sincronización catálogo Microsoft"),
+								indicator: "orange",
+								message: __("El servidor no devolvió resultados para mostrar."),
+							});
+							return;
+						}
+						// Mostrar SIEMPRE el reporte. reload_doc (refresca last_run_*) es secundario y no debe
+						// impedir el diálogo: se dispara después y cualquier fallo suyo se ignora, no tapa el mensaje.
+						frappe.msgprint(acti_customs.ms_catalog_sync.render_report(data));
+						try {
+							const p = frm.reload_doc();
+							if (p && typeof p.catch === "function") p.catch(() => {});
+						} catch (e) {
+							// no-op: el reporte ya se mostró
+						}
+					})
+					.catch((e) => {
+						// NUNCA tragar el error en silencio: mostrar un mensaje comprensible (requisito del reporte).
+						frappe.dom.unfreeze();
+						const detail =
+							e && (e.message || e._server_messages)
+								? "<br><pre style='white-space:pre-wrap'>" +
+								  frappe.utils.escape_html(
+										String(e.message || e._server_messages)
+								  ) +
+								  "</pre>"
+								: "";
+						frappe.msgprint({
+							title: __("Sincronización catálogo Microsoft — error"),
+							indicator: "red",
+							message: __("No se pudo completar la operación.") + detail,
+						});
+					})
 			);
+		};
+
+		frm.add_custom_button(__("Dry Run"), () => {
+			if (!preconditions_ok()) return;
+			run(true, {});
 		});
+
+		frm.add_custom_button(__("Aplicar catalogo"), () => {
+			if (!preconditions_ok()) return;
+			// Diálogo de aplicación: recuerda revisar el Dry Run y exige acuse explícito si el catálogo
+			// implica un retiro masivo (archivo posiblemente incompleto). El acuse viaja como
+			// confirm_large_retirement; el backend lo ignora si el retiro está bajo umbral.
+			const d = new frappe.ui.Dialog({
+				title: __("Aplicar catálogo Microsoft"),
+				fields: [
+					{
+						fieldtype: "HTML",
+						options:
+							"<p>" +
+							__(
+								"Esto creará/actualizará Items y sus costos (Buying Item Price) en una <b>transacción única</b> (todo-o-nada). Requiere un <b>Dry Run</b> exitoso reciente del mismo archivo y estado. Un catálogo con <b>fecha anterior</b> será rechazado."
+							) +
+							"</p>",
+					},
+					{
+						fieldtype: "Check",
+						fieldname: "confirm_large_retirement",
+						label: __(
+							"Confirmo el retiro masivo (marcar solo si el Dry Run muestra un % de retiro alto y es legítimo)"
+						),
+					},
+				],
+				primary_action_label: __("Aplicar"),
+				primary_action(values) {
+					d.hide();
+					run(false, {
+						confirm_large_retirement: values.confirm_large_retirement ? 1 : 0,
+					});
+				},
+			});
+			d.show();
+		});
+
+		// Mantenimiento: registrar el catálogo adjunto como LÍNEA BASE (Aplicado) sin reaplicar.
+		// Operación única (solo si no hay catálogo Aplicado); da al guard de versión su piso.
+		frm.add_custom_button(
+			__("Registrar como línea base"),
+			() => {
+				if (!preconditions_ok()) return;
+				frappe.confirm(
+					__(
+						"Registrará el catálogo adjunto como LÍNEA BASE (Aplicado) <b>sin reaplicarlo</b> ni asignar procedencias históricas. Operación única. ¿Continuar?"
+					),
+					() => {
+						frappe.dom.freeze(__("Registrando línea base") + "...");
+						save_then(() =>
+							frappe
+								.call({
+									method: "acti_customs.acti_customizations.microsoft.sync.register_current_as_baseline",
+								})
+								.then((r) => {
+									frappe.dom.unfreeze();
+									const m = (r && r.message) || {};
+									frappe.msgprint({
+										title: __("Línea base registrada"),
+										indicator: "green",
+										message:
+											__("Catálogo de línea base: ") +
+											frappe.utils.escape_html(String(m.catalog || "")) +
+											" (" +
+											frappe.utils.escape_html(String(m.status || "")) +
+											")",
+									});
+									try {
+										const p = frm.reload_doc();
+										if (p && typeof p.catch === "function") p.catch(() => {});
+									} catch (e) {
+										/* no-op */
+									}
+								})
+								.catch((e) => {
+									frappe.dom.unfreeze();
+									const detail =
+										e && (e.message || e._server_messages)
+											? "<br><pre style='white-space:pre-wrap'>" +
+											  frappe.utils.escape_html(
+													String(e.message || e._server_messages)
+											  ) +
+											  "</pre>"
+											: "";
+									frappe.msgprint({
+										title: __("Línea base — error"),
+										indicator: "red",
+										message:
+											__("No se pudo registrar la línea base.") + detail,
+									});
+								})
+						);
+					}
+				);
+			},
+			__("Mantenimiento")
+		);
+
+		// Mantenimiento: recuperar un bloqueo huérfano (importación 'En curso' de un proceso caído).
+		// Comprobación de ejecución ACTIVA real vía el named lock de MariaDB (no por antigüedad):
+		// si hay una ejecución activa (lock en uso) no se recupera nada; si el lock está libre, las
+		// 'En curso' son huérfanas reales y se marcan como Fallo.
+		frm.add_custom_button(
+			__("Recuperar bloqueo huérfano"),
+			() => {
+				frappe.dom.freeze(__("Comprobando ejecución activa") + "...");
+				frappe
+					.call({
+						method: "acti_customs.acti_customizations.microsoft.sync.recover_orphan_imports",
+					})
+					.then((r) => {
+						frappe.dom.unfreeze();
+						const m = (r && r.message) || {};
+						if (m.active) {
+							frappe.msgprint({
+								title: __("Recuperación de bloqueo huérfano"),
+								indicator: "red",
+								message: __(
+									"Hay una ejecución ACTIVA (lock en uso); no se recuperó ningún huérfano. Espere a que termine."
+								),
+							});
+							return;
+						}
+						const rec = (m.recovered || []).join(", ") || __("ninguna");
+						frappe.msgprint({
+							title: __("Recuperación de bloqueo huérfano"),
+							indicator: (m.recovered || []).length ? "orange" : "blue",
+							message:
+								__(
+									"Lock libre (sin ejecución activa). Huérfanos recuperados (marcados como Fallo): "
+								) + frappe.utils.escape_html(rec),
+						});
+					})
+					.catch(() => frappe.dom.unfreeze());
+			},
+			__("Mantenimiento")
+		);
 	},
 });
 

@@ -23,7 +23,7 @@ fixtures = [
 	{
 		"doctype": "Custom Field",
 		"filters": [
-			["dt", "=", "Item"],
+			["dt", "in", ["Item", "Item Price"]],
 			[
 				"fieldname",
 				"in",
@@ -38,6 +38,12 @@ fixtures = [
 					"ms_product_title",
 					"ms_sku_title",
 					"ms_catalog_active",
+					# Procedencia del costo Microsoft en Item Price (ADR-0005 §3). NO se activa Track
+					# Changes global en Item Price: la trazabilidad sucesiva vive en Microsoft Catalog
+					# Price Trace; estos dos campos dan la referencia rápida de origen y última importación.
+					"ms_provenance_section",
+					"ms_created_import",
+					"ms_last_import",
 				],
 			],
 		],

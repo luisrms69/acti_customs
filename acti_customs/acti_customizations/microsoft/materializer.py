@@ -111,9 +111,7 @@ def _apply_metadata(item, row):
 		item.set(SAT_FIELD, SAT_PRODUCTO_SERVICIO)
 	# Adaptador → atributos genéricos de periodicidad (si erpnext_proposals los expone).
 	if item.meta.has_field("proposal_economic_behavior"):
-		beh, interval, count, commit = periodicity_from_ms(
-			row.get("term_duration"), row.get("billing_plan")
-		)
+		beh, interval, count, commit = periodicity_from_ms(row.get("term_duration"), row.get("billing_plan"))
 		item.proposal_economic_behavior = beh
 		item.proposal_billing_interval = interval or ""
 		item.proposal_billing_interval_count = count or 0
@@ -152,6 +150,11 @@ def upsert_item(row):
 			item.get("ms_product_title"),
 			item.disabled,
 			item.get("ms_catalog_active"),
+			item.get("proposal_economic_behavior"),
+			item.get("proposal_billing_interval"),
+			item.get("proposal_billing_interval_count"),
+			item.get("proposal_commitment_months"),
+			item.get(SAT_FIELD),
 		)
 		_apply_metadata(item, row)
 		item.disabled = 0  # el retiro ya no usa disabled; garantizamos operabilidad del Item
@@ -162,6 +165,11 @@ def upsert_item(row):
 			item.get("ms_product_title"),
 			item.disabled,
 			item.get("ms_catalog_active"),
+			item.get("proposal_economic_behavior"),
+			item.get("proposal_billing_interval"),
+			item.get("proposal_billing_interval_count"),
+			item.get("proposal_commitment_months"),
+			item.get(SAT_FIELD),
 		)
 		if before != after:
 			item.save(ignore_permissions=True)

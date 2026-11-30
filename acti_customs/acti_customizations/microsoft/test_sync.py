@@ -168,27 +168,32 @@ class TestSync(FrappeTestCase):
 		self.assertNotIn("applied", rep)
 
 	def test_run_sync_from_single_usa_get_content_sin_get_full_path(self):
-		"""run_sync_from_single lee el File por get_content() y NO llama get_full_path()."""
+		"""run_sync_from_single lee el File por get_content() (no get_full_path) y delega en _run_dry_run.
+
+		Exige archivo adjunto + periodo manual autoritativo (ADR-0005); _run_dry_run se aísla con un mock
+		para verificar el CONTRATO de lectura del archivo y el paso del contenido binario.
+		"""
 		single = mock.MagicMock()
 		single.catalog_file = "/private/files/catalogo.xlsx"
-		single.get.return_value = None  # target_company no requerida en dry-run
+		single.get.return_value = "2026-09-01"  # catalog_period presente (captura manual)
 
 		file_doc = mock.MagicMock()
-		file_doc.get_content.return_value = self._xlsx_bytes([ROW_A, ROW_B])
+		content = self._xlsx_bytes([ROW_A, ROW_B])
+		file_doc.get_content.return_value = content
 		file_doc.get_full_path.side_effect = AssertionError("get_full_path() no debe usarse")
 
 		with (
 			mock.patch.object(sync_mod.frappe, "only_for"),
 			mock.patch.object(sync_mod.frappe, "get_single", return_value=single),
 			mock.patch.object(sync_mod.frappe, "get_doc", return_value=file_doc),
+			mock.patch.object(sync_mod, "_run_dry_run", return_value={"dry_run": True, "ok": 1}) as m_dry,
 		):
 			rep = run_sync_from_single(dry_run=1)
 
 		self.assertTrue(rep["dry_run"])
-		self.assertEqual(rep["rows_valid"], 2)
 		file_doc.get_content.assert_called_once()
 		file_doc.get_full_path.assert_not_called()
-		single.save.assert_called_once()
+		m_dry.assert_called_once_with(single, content)
 
 	# --- apply (requiere Company) ---
 	def test_apply_crea_item_price_itemdefault(self):

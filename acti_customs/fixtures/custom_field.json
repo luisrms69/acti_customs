@@ -111,5 +111,42 @@
   "in_standard_filter": 1,
   "description": "1 = oferta vigente en el catalogo Microsoft (visible en el cotizador). 0 = retirada del catalogo: el Item sigue habilitado en ERPNext para completar operaciones, pero no aparece en el cotizador. Lo administra el sincronizador; no editar a mano.",
   "module": "ACTI Customizations"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Item Price-ms_provenance_section",
+  "dt": "Item Price",
+  "fieldname": "ms_provenance_section",
+  "label": "Procedencia catalogo Microsoft",
+  "fieldtype": "Section Break",
+  "insert_after": "valid_upto",
+  "collapsible": 1,
+  "module": "ACTI Customizations"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Item Price-ms_created_import",
+  "dt": "Item Price",
+  "fieldname": "ms_created_import",
+  "label": "MS Importacion de origen",
+  "fieldtype": "Link",
+  "options": "Microsoft Catalog Import",
+  "insert_after": "ms_provenance_section",
+  "read_only": 1,
+  "description": "Importacion del catalogo Microsoft que CREO esta vigencia (procedencia original). Nunca se sobrescribe. Vacio = precio anterior al versionamiento (origen no demostrable).",
+  "module": "ACTI Customizations"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Item Price-ms_last_import",
+  "dt": "Item Price",
+  "fieldname": "ms_last_import",
+  "label": "MS Ultima importacion",
+  "fieldtype": "Link",
+  "options": "Microsoft Catalog Import",
+  "insert_after": "ms_created_import",
+  "read_only": 1,
+  "description": "Ultima importacion del catalogo Microsoft que modifico esta fila (costo/vigencia o cierre). El detalle sucesivo vive en Microsoft Catalog Price Trace.",
+  "module": "ACTI Customizations"
  }
 ]
