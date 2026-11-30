@@ -329,8 +329,9 @@ def _catalog_file_content(catalog):
 	try:
 		content = frappe.get_doc("File", file_name).get_content()
 	except Exception as exc:
+		frappe.log_error(f"MS catalog {catalog.name}: no se pudo leer el archivo original: {exc}")
 		raise CatalogFileError(
-			_("No se pudo leer el archivo original del catalogo {0}: {1}").format(catalog.name, exc)
+			_("No se pudo leer el archivo original del catalogo {0}.").format(catalog.name)
 		)
 	if content is None:
 		raise CatalogFileError(
@@ -641,7 +642,7 @@ def _run_apply_locked(single, content, confirm_large_retirement=0):
 	return report
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def run_sync_from_single(dry_run: int = 1, confirm_large_retirement: int = 0):
 	"""Ejecuta la sincronización usando el archivo y la Company de 'Microsoft Catalog Sync'. Solo System Manager."""
 	frappe.only_for("System Manager")
@@ -660,7 +661,7 @@ def run_sync_from_single(dry_run: int = 1, confirm_large_retirement: int = 0):
 	return _run_apply(single, content, confirm_large_retirement=confirm_large_retirement)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def register_current_as_baseline():
 	"""Registra el catálogo adjunto como LÍNEA BASE `Aplicado` SIN reaplicarlo (ADR-0005 §12, decisión 4).
 
@@ -689,17 +690,15 @@ def register_current_as_baseline():
 	catalog.db_set(
 		"notes",
 		(catalog.notes or "")
-		+ _(
-			"\nLinea base registrada SIN reaplicar (ADR-0005). Los Item Price existentes conservan "
-			"procedencia nula: origen no demostrable, no se fabrica."
-		),
+		+ "\nLinea base registrada SIN reaplicar (ADR-0005). Los Item Price existentes conservan "
+		"procedencia nula: origen no demostrable, no se fabrica.",
 	)
 	_clear_single_after_success(single)  # limpia archivo temporal + fecha; conserva Company e historial
 	frappe.db.commit()  # nosemgrep: frappe-manual-commit -- registro de linea base (sin datos comerciales)
 	return {"catalog": catalog.name, "status": "Aplicado", "baseline": True}
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def recover_orphan_imports():
 	"""Recupera importaciones 'En curso' huérfanas de un proceso que ya NO corre. Solo System Manager.
 
@@ -725,9 +724,9 @@ def recover_orphan_imports():
 			imp = frappe.get_doc("Microsoft Catalog Import", r.name)
 			imp.status = "Fallo"
 			imp.finished_at = now()
-			imp.error_log = (imp.error_log or "") + _(
-				"\n[Recuperado] Huerfano real: el lock de aplicacion estaba LIBRE (proceso no activo)."
-			)
+			imp.error_log = (
+				imp.error_log or ""
+			) + "\n[Recuperado] Huerfano real: el lock de aplicacion estaba LIBRE (proceso no activo)."
 			imp.save(ignore_permissions=True)
 			recovered.append(r.name)
 		frappe.db.commit()  # nosemgrep: frappe-manual-commit -- persiste la recuperacion de huerfanos

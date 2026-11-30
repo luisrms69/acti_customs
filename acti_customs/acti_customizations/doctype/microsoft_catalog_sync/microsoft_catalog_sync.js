@@ -189,7 +189,8 @@ frappe.ui.form.on("Microsoft Catalog Sync", {
 										title: __("Línea base registrada"),
 										indicator: "green",
 										message:
-											__("Catálogo de línea base: ") +
+											__("Catálogo de línea base:") +
+											" " +
 											frappe.utils.escape_html(String(m.catalog || "")) +
 											" (" +
 											frappe.utils.escape_html(String(m.status || "")) +
@@ -257,8 +258,10 @@ frappe.ui.form.on("Microsoft Catalog Sync", {
 							indicator: (m.recovered || []).length ? "orange" : "blue",
 							message:
 								__(
-									"Lock libre (sin ejecución activa). Huérfanos recuperados (marcados como Fallo): "
-								) + frappe.utils.escape_html(rec),
+									"Lock libre (sin ejecución activa). Huérfanos recuperados (marcados como Fallo):"
+								) +
+								" " +
+								frappe.utils.escape_html(rec),
 						});
 					})
 					.catch(() => frappe.dom.unfreeze());
