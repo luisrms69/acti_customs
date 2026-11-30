@@ -68,7 +68,12 @@ let callBehavior = () => Promise.resolve({ message: {} });
 let formHandlers = null;
 global.frappe = {
   provide: (ns) => { const p = ns.split("."); let o = global; for (const x of p) { o[x] = o[x] || {}; o = o[x]; } return o; },
-  ui: { form: { on: (dt, h) => { formHandlers = h; } } },
+  ui: {
+    form: { on: (dt, h) => { formHandlers = h; } },
+    /* Dialog de Aplicar (ADR-0005): auto-confirma primary_action (confirm_large_retirement=0) para
+       simular el clic en "Aplicar". */
+    Dialog: function (opts) { this.show = () => { opts.primary_action && opts.primary_action({ confirm_large_retirement: 0 }); }; this.hide = () => {}; },
+  },
   dom: { freeze: () => {}, unfreeze: () => {} },
   defaults: { get_default: () => null },
   confirm: (m, cb) => cb && cb(),
@@ -81,15 +86,17 @@ eval(fs.readFileSync(process.argv[1], "utf8"));
 
 const buttons = {};
 const frm = {
-  doc: { catalog_file: "/private/files/catalogo.xlsx", target_company: "C" },
+  doc: { catalog_file: "/private/files/catalogo.xlsx", target_company: "C", catalog_period: "2026-01-01" },
   add_custom_button: (label, cb) => { buttons[label] = cb; },
   set_value: () => {},
   reload_doc: () => Promise.resolve(),
   is_new: () => false,
+  is_dirty: () => true,            /* ADR-0005: run() guarda antes de ejecutar */
+  save: () => Promise.resolve(),   /* guardado automático del Single (no manual) */
 };
 formHandlers.refresh(frm);
 const dryRun = buttons["Dry Run"];
-const applyBtn = buttons["Aplicar catalogo"];  // dispara frappe.confirm → run(false)
+const applyBtn = buttons["Aplicar catalogo"];  // abre frappe.ui.Dialog → primary_action → run(false)
 const flush = () => new Promise((r) => setImmediate(r));
 const dry = __DRY__;
 const apply = Object.assign({}, dry, { applied: { items_created: 120, items_updated: 3808,

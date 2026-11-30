@@ -7,9 +7,19 @@ Solo lee/valida el archivo; no toca base de datos. Fail-closed ante archivo mal
 formado (hoja o columnas requeridas ausentes): no se hace carga parcial silenciosa.
 """
 
+import re
+
 import openpyxl
 
+# Hoja de referencia histórica (NCE enero MX). YA NO se exige esta hoja en concreto: el catálogo de cada
+# mes trae otra (Feb_…, Mar_…). Se conserva como valor legado para compatibilidad de los tests y como
+# ejemplo en la ayuda de la consola. La selección real de hoja la hace `resolve_sheet` (ADR-0005 §4).
 SHEET = "Jan_NCE_LicenseBasedPL_GA_MX"
+
+# Patrón de las hojas mensuales del price list NCE License-Based de Microsoft para México:
+# `<Mes>_NCE_LicenseBasedPL_GA_MX` (p. ej. Jan_/Feb_/Mar_…). Se usa para auto-detectar la hoja sin
+# hardcodear el mes (ADR-0005 §4, deficiencia F). Fail-closed si 0 o >1 coinciden y no se declaró hoja.
+SHEET_PATTERN = re.compile(r"^[A-Z][a-z]{2}_NCE_LicenseBasedPL_GA_MX$")
 
 # Columnas requeridas (identidad + comercial + precio). Si falta alguna -> fail-closed.
 REQUIRED_COLUMNS = (
@@ -62,7 +72,39 @@ def _float(value):
 		return None
 
 
-def read_catalog(path):
+def resolve_sheet(sheetnames, sheet=None):
+	"""Determina la hoja del catálogo a leer (pura; sin BD ni archivo). Fail-closed (ADR-0005 §4).
+
+	- `sheet` declarada → debe existir en el archivo.
+	- sin declarar → auto-detección por `SHEET_PATTERN`: exactamente 1 coincidencia la usa;
+	  0 o >1 → `CatalogError` pidiendo declarar la hoja (nunca adivina ni elige en silencio).
+	"""
+	if sheet:
+		if sheet not in sheetnames:
+			raise CatalogError(f"El archivo no contiene la hoja declarada {sheet!r}. Hojas: {sheetnames}")
+		return sheet
+	matches = [n for n in sheetnames if SHEET_PATTERN.match(n or "")]
+	if len(matches) == 1:
+		return matches[0]
+	if not matches:
+		raise CatalogError(
+			"No se encontro una hoja NCE (patron '<Mes>_NCE_LicenseBasedPL_GA_MX'). "
+			f"Hojas del archivo: {sheetnames}. Declare la hoja a usar."
+		)
+	raise CatalogError(f"Hay varias hojas NCE candidatas: {matches}. Declare cual usar (fail-closed).")
+
+
+def detect_sheet(path, sheet=None):
+	"""Abre el .xlsx solo para resolver el nombre de hoja (lectura barata de metadatos)."""
+	wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+	try:
+		names = list(wb.sheetnames)
+	finally:
+		wb.close()
+	return resolve_sheet(names, sheet)
+
+
+def read_catalog(path, sheet=None):
 	"""Lee el catalogo y devuelve (rows, header).
 
 	`rows` es una lista de dicts (una por fila de datos) con las claves internas
@@ -70,13 +112,12 @@ def read_catalog(path):
 	segment, market, currency, unit_price, effective_start_date, effective_end_date,
 	tags, change_indicator, y `_row` (numero de fila en el Excel, 1-based).
 
-	Lanza CatalogError si falta la hoja o alguna columna requerida.
+	`sheet`: nombre de hoja a leer. Si no se declara, se auto-detecta por `SHEET_PATTERN`
+	(ADR-0005 §4). Lanza CatalogError si la hoja no se resuelve o falta alguna columna requerida.
 	"""
 	wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
-	if SHEET not in wb.sheetnames:
-		wb.close()
-		raise CatalogError(f"El archivo no contiene la hoja requerida {SHEET!r}. Hojas: {wb.sheetnames}")
-	ws = wb[SHEET]
+	target = resolve_sheet(wb.sheetnames, sheet)  # CatalogError si no resuelve
+	ws = wb[target]
 	all_rows = list(ws.iter_rows(values_only=True))
 	wb.close()
 	if not all_rows:

@@ -9,9 +9,11 @@
   "intro",
   "catalog_file",
   "target_company",
+  "catalog_period",
   "results_section",
   "last_run_dry_run",
   "last_run_at",
+  "last_import",
   "last_result"
  ],
  "fields": [
@@ -31,7 +33,7 @@
   {
    "fieldname": "intro",
    "fieldtype": "HTML",
-   "options": "<p>Adjunte el Excel del catalogo Microsoft (hoja <b>Jan_NCE_LicenseBasedPL_GA_MX</b>) y use <b>Dry Run</b> para analizar sin escribir, o <b>Aplicar catalogo</b> para sincronizar los <b>Items</b> y sus costos como <b>Buying Item Price</b> (Price List \"Microsoft NCE - Compra\", USD), y fijar el <b>Item Default</b> de la Company objetivo. acti_customs no administra catalogos SAT/UOM: si falta una dependencia fiscal, la carga se detiene.</p>"
+   "options": "<p>Adjunte el Excel del catalogo Microsoft (la hoja NCE se detecta automaticamente por su nombre, p. ej. <b>Jan_/Feb_/Mar_NCE_LicenseBasedPL_GA_MX</b> — el nombre de hoja lo pone Microsoft; no implica periodicidad del catalogo), capture la <b>Fecha del catalogo</b> y use <b>Dry Run</b> para analizar sin escribir, o <b>Aplicar catalogo</b> para sincronizar los <b>Items</b> y sus costos como <b>Buying Item Price</b> (Price List \"Microsoft NCE - Compra\", USD), y fijar el <b>Item Default</b> de la Company objetivo. El Apply es atomico (todo-o-nada), versiona el catalogo, bloquea catalogos anteriores y protege contra retiros masivos. acti_customs no administra catalogos SAT/UOM: si falta una dependencia fiscal, la carga se detiene.</p>"
   },
   {
    "fieldname": "catalog_file",
@@ -44,6 +46,12 @@
    "options": "Company",
    "label": "Company objetivo",
    "description": "Company para la que se fija el Item Default. Obligatoria si el site tiene varias Companies."
+  },
+  {
+   "fieldname": "catalog_period",
+   "fieldtype": "Date",
+   "label": "Fecha del catalogo",
+   "description": "Fecha del catalogo a registrar/aplicar (cualquier fecha y frecuencia; puede haber varios el mismo mes). Captura MANUAL y AUTORITATIVA: define la version del catalogo y el orden para bloquear catalogos anteriores. No se infiere del nombre del archivo ni de las vigencias de cada precio."
   },
   {
    "fieldname": "results_section",
@@ -62,6 +70,14 @@
    "fieldtype": "Datetime",
    "label": "Ultima ejecucion",
    "read_only": 1
+  },
+  {
+   "fieldname": "last_import",
+   "fieldtype": "Link",
+   "options": "Microsoft Catalog Import",
+   "label": "Ultima importacion (registro)",
+   "read_only": 1,
+   "description": "Registro de la ultima ejecucion (Dry Run/Apply). El historial completo esta en la lista Microsoft Catalog Import."
   },
   {
    "fieldname": "last_result",

@@ -10,6 +10,7 @@ from acti_customs.acti_customizations.microsoft.materializer import (
 	ITEM_GROUP,
 	STOCK_UOM,
 	item_code_for,
+	periodicity_from_ms,
 	upsert_item,
 )
 
@@ -103,3 +104,23 @@ class TestMaterializer(FrappeTestCase):
 		)
 		# item_code (identidad) NO cambia
 		self.assertEqual(frappe.db.count("Item", {"item_group": ITEM_GROUP}), 1)
+
+	def test_persiste_cambio_solo_economico(self):
+		"""Fix del save-gate (overhaul NCE): cuando SOLO cambian las condiciones económicas del Item (no el
+		item_name/description/título), upsert_item debe guardar igualmente. Antes las tuplas before/after no
+		incluían los campos económicos → `before == after` → no `save()` → el cambio económico no persistía.
+		Requiere erpnext_proposals (campos económicos en Item); si no está instalado, se omite."""
+		upsert_item(ROW)
+		if not frappe.get_meta("Item").has_field("proposal_economic_behavior"):
+			self.skipTest("erpnext_proposals no instalado: Item sin campos económicos")
+		beh = periodicity_from_ms(ROW["term_duration"], ROW["billing_plan"])[0]
+		dirty = "one_time" if beh != "one_time" else "recurring"
+		frappe.db.set_value("Item", CODE, "proposal_economic_behavior", dirty)
+		frappe.db.commit()  # nosemgrep: frappe-manual-commit -- preparación de test
+		# Re-sync SIN cambiar metadata textual: solo la economía debe re-derivarse y PERSISTIR.
+		upsert_item(ROW)
+		self.assertEqual(
+			frappe.db.get_value("Item", CODE, "proposal_economic_behavior"),
+			beh,
+			"el re-sync persiste la condición económica derivada aunque SOLO cambie la economía",
+		)
