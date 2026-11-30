@@ -45,6 +45,32 @@
     la aplica solo en Quotation nueva y sin líneas (nativo, respeta existentes).
   - **Reporte nativo** del sync vía `frappe.msgprint` (tarjetas + tablas); JSON en `last_result`.
 
+- **Bloque 5 — Administración y versionamiento de catálogos (v0.5.0, ADR-0005):** implementado y validado
+  funcionalmente en el site con `erpnext_proposals` y datos reales (3932 ofertas). Envuelve el motor de
+  ADR-0003/0004 (no lo reemplaza).
+  - **Fix de persistencia económica** en `upsert_item` (save-gate: las tuplas before/after incluyen los
+    campos económicos y SAT → re-sincronizar puebla la economía faltante). En la 1.ª aplicación real pasó
+    de 3 a 3932 Items con condición económica.
+  - **DocTypes nuevos:** `Microsoft Catalog` (identidad/versión por **fecha** del catálogo —sin suposición
+    mensual—, `file_digest` SHA-256, **Excel original conservado como File propio e inmutable**, estados
+    Recibido/Validado/Aplicado/Superado), `Microsoft Catalog Import` (historial Dry Run/Apply con fecha,
+    usuario, duración, métricas y `result_json`) y `Microsoft Catalog Price Trace` (bitácora append-only de
+    cambios de precio por importación).
+  - **Apply ATÓMICO** (transacción única, rollback total; log de la importación persistido antes y
+    superviviente al rollback). **Concurrencia** por named lock de MariaDB `GET_LOCK` (acotado por site).
+    **Guards:** versión (fecha completa, sin override), digest, firma de estado del Dry Run, retiro masivo
+    (umbral con acuse), e **integridad del archivo original** (Apply usa el histórico conservado, bloquea
+    si falta/alterado).
+  - **Trazabilidad de precios:** Custom Fields `ms_created_import`/`ms_last_import` en Item Price (fixtures)
+    + bitácora. Hoja NCE auto-detectada (sin hoja hardcodeada). Guardado automático del Single y limpieza
+    del formulario tras éxito (archivo+fecha; conserva Company e historial).
+  - **ADR-0005** documenta el diseño (enmiendas: no-mensual, conservación de archivo/limpieza);
+    `docs/usuario/catalogo-microsoft.md` actualizada. Suite `acti_customs`: 116 OK, 1 omitido.
+  - **Limitaciones aceptadas (pendientes, no implementar ahora):** simplificar UI / retirar de la operación
+    los botones de Mantenimiento; fecha residual `0001-01-01` tras limpieza; adjunto temporal visible en el
+    sidebar del Single; rendimiento de importaciones sucesivas (piso O(n)); verificar cierre de precios con
+    vigencia 9999 ante retiros efectivos; 2.ª importación real desde la GUI.
+
 ## En curso / siguiente
 
 - **`v0.4.0` liberado:** PR #7 merged (`5d95b72`), tag + GitHub Release `v0.4.0` publicados; rama feature
