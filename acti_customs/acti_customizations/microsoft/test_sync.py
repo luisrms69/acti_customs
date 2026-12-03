@@ -18,6 +18,11 @@ import openpyxl
 from frappe.tests.utils import FrappeTestCase
 
 from acti_customs.acti_customizations.microsoft import sync as sync_mod
+from acti_customs.acti_customizations.microsoft._test_guard import (
+	assert_isolated_test_site,
+	delete_ms_items_created_since,
+	ms_items_baseline,
+)
 from acti_customs.acti_customizations.microsoft.catalog import SHEET, CatalogError
 from acti_customs.acti_customizations.microsoft.materializer import ITEM_GROUP, STOCK_UOM
 from acti_customs.acti_customizations.microsoft.pricing import PRICE_LIST
@@ -87,7 +92,8 @@ CODE_B = "MS-PB-2-P1Y-Annual-Education"
 class TestSync(FrappeTestCase):
 	def setUp(self):
 		self._tmp = []
-		self._cleanup()
+		assert_isolated_test_site()
+		self._baseline = ms_items_baseline()
 		_prereqs()
 		self._company = frappe.db.get_value("Company", {}, "name")
 		self._has_company = bool(self._company)
@@ -99,11 +105,7 @@ class TestSync(FrappeTestCase):
 		self._cleanup()
 
 	def _cleanup(self):
-		for name in frappe.get_all("Item Price", filters={"price_list": PRICE_LIST}, pluck="name"):
-			frappe.delete_doc("Item Price", name, force=True, ignore_permissions=True)
-		for name in frappe.get_all("Item", filters={"item_group": ITEM_GROUP}, pluck="name"):
-			frappe.delete_doc("Item", name, force=True, ignore_permissions=True)
-		frappe.db.commit()  # nosemgrep: frappe-manual-commit -- limpieza de test
+		delete_ms_items_created_since(getattr(self, "_baseline", set()))
 
 	def _xlsx(self, rows):
 		fd, path = tempfile.mkstemp(suffix=".xlsx")

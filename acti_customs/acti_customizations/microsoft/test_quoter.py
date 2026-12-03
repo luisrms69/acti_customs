@@ -10,6 +10,11 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import flt
 
+from acti_customs.acti_customizations.microsoft._test_guard import (
+	assert_isolated_test_site,
+	delete_ms_items_created_since,
+	ms_items_baseline,
+)
 from acti_customs.acti_customizations.microsoft.materializer import ITEM_GROUP, STOCK_UOM, upsert_item
 from acti_customs.acti_customizations.microsoft.quoter import (
 	QuoterError,
@@ -53,7 +58,8 @@ def _row(**kw):
 class TestQuoter(FrappeTestCase):
 	def setUp(self):
 		self._quotations = []
-		self._cleanup()
+		assert_isolated_test_site()
+		self._baseline = ms_items_baseline()
 		_prereqs()
 		self.a_annual_com = upsert_item(
 			_row(term_duration="P1Y", billing_plan="Annual", segment="Commercial", unit_price=120)
@@ -84,9 +90,7 @@ class TestQuoter(FrappeTestCase):
 		for qn in getattr(self, "_quotations", []):
 			if frappe.db.exists("Quotation", qn):
 				frappe.delete_doc("Quotation", qn, force=True, ignore_permissions=True)
-		for name in frappe.get_all("Item", filters={"item_group": ITEM_GROUP}, pluck="name"):
-			frappe.delete_doc("Item", name, force=True, ignore_permissions=True)
-		frappe.db.commit()  # nosemgrep: frappe-manual-commit -- limpieza de test
+		delete_ms_items_created_since(getattr(self, "_baseline", set()))
 
 	# --- selector sobre Item (sin Microsoft Offer) ---
 	def test_primer_paso_producto(self):
@@ -359,8 +363,13 @@ class TestQuoter(FrappeTestCase):
 			res = add_license_to_quotation(q.name, self.a_monthly_com, qty=2, margin_pct=20)
 		q.reload()
 		self.assertEqual(len(q.items), 1)
-		self.assertEqual(q.items[0].rate, 630.0)  # ROUNDUP(504/(1-0.20),2)
-		self.assertEqual(res["amount"], 1260.0)
+		# a_monthly_com: compromiso P1Y facturado mensual → 12 ciclos. El rate que va a la Quotation es
+		# CONTRACTUAL = precio por periodo x ciclos (ADR-0028); la cantidad conserva las licencias reales.
+		self.assertEqual(res["cycles"], 12)
+		self.assertEqual(res["price_per_period"], 630.0)  # ROUNDUP(504/(1-0.20),2) por periodo
+		self.assertEqual(q.items[0].rate, 7560.0)  # precio unitario CONTRACTUAL (630 x 12)
+		self.assertEqual(q.items[0].qty, 2)  # cantidad = licencias reales (no se diluye)
+		self.assertEqual(res["amount"], 15120.0)  # 7560 x 2 licencias
 
 	def test_add_to_quotation_rechaza_fraccion(self):
 		# 'Agregar a cotización' con 3.5 licencias → QuoterError (guard antes de resolver costo).
@@ -397,15 +406,19 @@ class TestQuoter(FrappeTestCase):
 			self.skipTest("Site sin infraestructura de venta.")
 		with patch(self._PATCH, return_value=_fake_resolver(504.0, "buying_item_price", q.currency)):
 			s = get_price_preview(self.a_monthly_com, qty=2, margin_pct=20, quotation=q.name)
-		self.assertEqual(s["cost_unit"], 504.0)
-		self.assertEqual(s["price_unit"], 630.0)  # ROUNDUP(504/0.8,2)
+		self.assertEqual(s["cost_unit"], 504.0)  # costo POR PERIODO (catálogo, intacto)
+		self.assertEqual(s["price_per_period"], 630.0)  # ROUNDUP(504/0.8,2) por periodo
+		self.assertEqual(s["cycles"], 12)  # P1Y mensual → 12 ciclos
+		self.assertEqual(s["price_unit"], 7560.0)  # precio unitario CONTRACTUAL (630 x 12)
 
 	def test_get_price_preview_contexto_explicito_sin_quotation(self):
 		# Quotation nueva (no existe en BD): el preview usa company/currency/transaction_date del formulario.
 		with patch(self._PATCH, return_value=_fake_resolver(504.0, "buying_item_price", "MXN")):
 			s = get_price_preview(self.a_monthly_com, qty=2, margin_pct=20, **_NEW_CTX)
-		self.assertEqual(s["cost_unit"], 504.0)
-		self.assertEqual(s["price_unit"], 630.0)
+		self.assertEqual(s["cost_unit"], 504.0)  # costo POR PERIODO (catálogo, intacto)
+		self.assertEqual(s["price_per_period"], 630.0)
+		self.assertEqual(s["cycles"], 12)  # P1Y mensual → 12 ciclos
+		self.assertEqual(s["price_unit"], 7560.0)  # precio unitario CONTRACTUAL (630 x 12)
 
 	def test_get_price_preview_failclosed_sin_company(self):
 		with self.assertRaises(QuoterError):

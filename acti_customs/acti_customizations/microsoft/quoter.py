@@ -23,7 +23,11 @@ from acti_customs.acti_customizations.microsoft.keys import (
 	friendly_term,
 	is_trial_offer,
 )
-from acti_customs.acti_customizations.microsoft.materializer import ITEM_GROUP, STOCK_UOM
+from acti_customs.acti_customizations.microsoft.materializer import (
+	ITEM_GROUP,
+	STOCK_UOM,
+	periodicity_from_ms,
+)
 
 # Orden de resolución (dimensiones). product_id/sku_id colapsan solos salvo ambigüedad real.
 SELECT_ORDER = (
@@ -248,11 +252,28 @@ def compute_unit_price(cost, margin_fraction):
 	return roundup2(cost / (1.0 - margin_fraction))
 
 
+def commitment_cycles(term_duration, billing_plan):
+	"""Nº de CICLOS de facturación en el compromiso = `commitment_months / interval_months`.
+	Ej.: 12m mensual→12, 12m anual→1, 36m anual→3, 36m trienal→1. `one_time`/sin compromiso → 1.
+	`interval_months` = (12 si la cadencia es anual, 1 si mensual) x `interval_count`."""
+	behavior, interval, interval_count, commitment_months = periodicity_from_ms(term_duration, billing_plan)
+	if behavior != "recurring" or not commitment_months:
+		return 1
+	interval_months = (12 if interval == "Year" else 1) * (interval_count or 1)
+	if interval_months <= 0:
+		return 1
+	return max(1, round(flt(commitment_months) / interval_months))
+
+
 def price_summary(summary, cost, qty, margin_pct):
 	"""Resumen de precio a partir de un COSTO ya resuelto (en la moneda de la Quotation).
 
 	`summary` es el dict de `_item_summary`. `cost` viene del resolver de costo (Item Price + FX),
-	NO se recalcula aquí. `margin_pct` es porcentaje (20 = 20%). Regla: ROUNDUP(costo/(1-margen),2).
+	NO se recalcula aquí (semántica de catálogo = POR PERIODO, intacta). `margin_pct` es porcentaje.
+	Regla de precio por periodo: ROUNDUP(costo/(1-margen),2). El `price_unit` que va a la Quotation es
+	**CONTRACTUAL** = precio por periodo x ciclos del compromiso (ADR-0028); la cantidad = licencias reales.
+	El motor económico distribuye ese importe contractual por periodos. `margin_pct` es invariante (precio y
+	costo se escalan por los mismos ciclos).
 	"""
 	qty = flt(qty)
 	margin_pct = flt(margin_pct)
@@ -261,7 +282,9 @@ def price_summary(summary, cost, qty, margin_pct):
 	if margin_pct < 0 or margin_pct >= 100:
 		raise QuoterError("El margen debe ser >= 0 y < 100%.")
 	cost = flt(cost)
-	price = compute_unit_price(cost, margin_pct / 100.0)
+	price_per_period = compute_unit_price(cost, margin_pct / 100.0)
+	cycles = commitment_cycles(summary.get("term_duration"), summary.get("billing_plan"))
+	price_unit = roundup2(price_per_period * cycles)  # precio unitario CONTRACTUAL
 	return {
 		"item": summary["item"],
 		"display": summary["display"],
@@ -271,10 +294,13 @@ def price_summary(summary, cost, qty, margin_pct):
 		"is_trial": summary["is_trial"],
 		"segment": summary["segment"],
 		"qty": qty,
-		"cost_unit": round(cost, 4),
+		"cycles": cycles,
+		"cost_unit": round(cost, 4),  # costo POR PERIODO (catálogo, intacto)
+		"cost_unit_contractual": round(cost * cycles, 4),
 		"margin_pct": margin_pct,
-		"price_unit": price,
-		"amount": round(price * qty, 2),
+		"price_per_period": price_per_period,  # precio unitario POR PERIODO (transparencia/PF)
+		"price_unit": price_unit,  # precio unitario CONTRACTUAL → rate de la Quotation
+		"amount": round(price_unit * qty, 2),  # valor contractual de la línea
 	}
 
 

@@ -71,6 +71,19 @@
     sidebar del Single; rendimiento de importaciones sucesivas (piso O(n)); verificar cierre de precios con
     vigencia 9999 ante retiros efectivos; 2.ª importación real desde la GUI.
 
+- **Bloque 6 — Precio unitario CONTRACTUAL del cotizador + endurecimiento de pruebas destructivas (v0.6.0):**
+  - **Cotizador contractual (ADR-0028 de `erpnext_proposals`):** `price_summary` carga el precio unitario
+    CONTRACTUAL = precio por periodo × ciclos del compromiso (`commitment_cycles(term, billing)`), conservando
+    la cantidad real de licencias; expone `cycles`, `price_per_period` y `cost_unit_contractual`. El motor
+    económico distribuye ese importe. Reconciliación verificada (ingreso/costo/margen).
+  - **Pruebas destructivas protegidas:** las 5 clases que limpiaban el catálogo borraban TODO el Item Group
+    (incidente 2026-12-02: 4,284 Items borrados al correr la suite contra un site de desarrollo). Ahora:
+    (1) guarda **fail-closed por site** (`_test_guard.assert_isolated_test_site()` exige `allow_tests` en
+    `site_config.json` — opt-in presente solo en el site de pruebas aislado; sin hostnames hardcodeados);
+    (2) **borrado ACOTADO** a los registros creados por la prueba (`delete_ms_items_created_since(baseline)`),
+    nunca preexistentes. `test_catalog_guard` verifica ambas. El CI (`ci.yml`) ya declara `allow_tests`
+    exclusivamente en su site de pruebas `test_site`. Suite acti: **118 OK (1 skip)**.
+
 ## En curso / siguiente
 
 - **`v0.4.0` liberado:** PR #7 merged (`5d95b72`), tag + GitHub Release `v0.4.0` publicados; rama feature
@@ -84,6 +97,9 @@
   `toInt`. Las pruebas dejan de stubbear `cint` (reflejan el cliente) y cubren Dry Run + Apply. Solo presentación.
 - Tras merge/release de v0.4.3: actualizar `acti_customs` en staging, refrescar assets del desk (`bench build`),
   y validar en el navegador que el Dry Run/Apply muestran el reporte con conteos; luego Dry Run y —con autorización— Apply.
+- **`v0.6.0` en `/ship pr`** (rama `fix/ms-quoter-contractual-price` → `version-16`): precio unitario
+  contractual del cotizador + protecciones fail-closed/acotadas de las pruebas destructivas del catálogo.
+  Merge/release pendientes (los hace el usuario).
 
 ## Fuera de alcance (etapas posteriores)
 
