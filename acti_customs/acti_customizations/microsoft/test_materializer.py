@@ -50,18 +50,24 @@ def _prereqs():
 		).insert(ignore_permissions=True)
 
 
+from acti_customs.acti_customizations.microsoft._test_guard import (
+	assert_isolated_test_site,
+	delete_ms_items_created_since,
+	ms_items_baseline,
+)
+
+
 class TestMaterializer(FrappeTestCase):
 	def setUp(self):
-		self._cleanup()
+		assert_isolated_test_site()
+		self._baseline = ms_items_baseline()
 		_prereqs()
 
 	def tearDown(self):
 		self._cleanup()
 
 	def _cleanup(self):
-		for name in frappe.get_all("Item", filters={"item_group": ITEM_GROUP}, pluck="name"):
-			frappe.delete_doc("Item", name, force=True, ignore_permissions=True)
-		frappe.db.commit()  # nosemgrep: frappe-manual-commit -- limpieza de test
+		delete_ms_items_created_since(getattr(self, "_baseline", set()))
 
 	def test_item_code_determinista(self):
 		self.assertEqual(item_code_for(ROW), CODE)

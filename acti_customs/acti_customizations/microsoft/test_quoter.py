@@ -10,6 +10,11 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import flt
 
+from acti_customs.acti_customizations.microsoft._test_guard import (
+	assert_isolated_test_site,
+	delete_ms_items_created_since,
+	ms_items_baseline,
+)
 from acti_customs.acti_customizations.microsoft.materializer import ITEM_GROUP, STOCK_UOM, upsert_item
 from acti_customs.acti_customizations.microsoft.quoter import (
 	QuoterError,
@@ -53,7 +58,8 @@ def _row(**kw):
 class TestQuoter(FrappeTestCase):
 	def setUp(self):
 		self._quotations = []
-		self._cleanup()
+		assert_isolated_test_site()
+		self._baseline = ms_items_baseline()
 		_prereqs()
 		self.a_annual_com = upsert_item(
 			_row(term_duration="P1Y", billing_plan="Annual", segment="Commercial", unit_price=120)
@@ -84,9 +90,7 @@ class TestQuoter(FrappeTestCase):
 		for qn in getattr(self, "_quotations", []):
 			if frappe.db.exists("Quotation", qn):
 				frappe.delete_doc("Quotation", qn, force=True, ignore_permissions=True)
-		for name in frappe.get_all("Item", filters={"item_group": ITEM_GROUP}, pluck="name"):
-			frappe.delete_doc("Item", name, force=True, ignore_permissions=True)
-		frappe.db.commit()  # nosemgrep: frappe-manual-commit -- limpieza de test
+		delete_ms_items_created_since(getattr(self, "_baseline", set()))
 
 	# --- selector sobre Item (sin Microsoft Offer) ---
 	def test_primer_paso_producto(self):

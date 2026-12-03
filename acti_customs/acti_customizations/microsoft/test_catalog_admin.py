@@ -19,6 +19,11 @@ import openpyxl
 from frappe.tests.utils import FrappeTestCase
 
 from acti_customs.acti_customizations.microsoft import sync as sync_mod
+from acti_customs.acti_customizations.microsoft._test_guard import (
+	assert_isolated_test_site,
+	delete_ms_items_created_since,
+	ms_items_baseline,
+)
 from acti_customs.acti_customizations.microsoft.digest import compute_digest
 from acti_customs.acti_customizations.microsoft.materializer import ITEM_GROUP, STOCK_UOM
 from acti_customs.acti_customizations.microsoft.pricing import PRICE_LIST
@@ -78,7 +83,8 @@ class TestCatalogAdmin(FrappeTestCase):
 		if not frappe.db.exists("DocType", "Microsoft Catalog"):
 			self.skipTest("DocTypes ADR-0005 no migrados en este site.")
 		self._seq = 0
-		self._cleanup()
+		assert_isolated_test_site()
+		self._baseline = ms_items_baseline()
 		_prereqs()
 		self._company = frappe.db.get_value("Company", {}, "name")
 
@@ -86,6 +92,9 @@ class TestCatalogAdmin(FrappeTestCase):
 		self._cleanup()
 
 	def _cleanup(self):
+		# Guarda fail-closed: solo en site de pruebas aislado autorizado (protege también los DocTypes
+		# de administración del catálogo, no solo los Item).
+		assert_isolated_test_site()
 		# Primero los File ligados a catálogos/Single (usa mecanismos reales de File).
 		for flt in (
 			{"attached_to_doctype": "Microsoft Catalog"},
@@ -98,12 +107,13 @@ class TestCatalogAdmin(FrappeTestCase):
 			("Microsoft Catalog Import", {}),
 			("Microsoft Catalog", {}),
 			("Item Price", {"price_list": PRICE_LIST}),
-			("Item", {"item_group": ITEM_GROUP}),
 		):
 			if not frappe.db.exists("DocType", dt):
 				continue
 			for name in frappe.get_all(dt, filters=flt, pluck="name"):
 				frappe.delete_doc(dt, name, force=True, ignore_permissions=True)
+		# Items del catálogo MS: borrado ACOTADO a los creados por la prueba (nunca el catálogo completo).
+		delete_ms_items_created_since(getattr(self, "_baseline", set()))
 		single = frappe.get_single("Microsoft Catalog Sync")
 		single.catalog_file = None
 		single.catalog_period = None
