@@ -15,7 +15,7 @@ bruto: `precio = ROUNDUP(costo / (1 - margen), 2)`.
 import math
 
 import frappe
-from frappe.utils import flt
+from frappe.utils import cint, flt
 
 from acti_customs.acti_customizations.microsoft.keys import (
 	build_display_name,
@@ -411,6 +411,72 @@ def get_default_quote_currency():
 	return cur or DEFAULT_QUOTE_CURRENCY_FALLBACK
 
 
+# --- Incremento de costo por proveedor alternativo (ADR-0006) -----------------
+# El cliente usa ocasionalmente un proveedor alternativo de licencias con un costo SUPERIOR. El cotizador
+# permite, POR RENGLÓN, marcar "proveedor alternativo" y aplicar un % de incremento sobre el costo ORIGINAL
+# del catálogo (una sola vez, NO acumulativo). El costo ajustado se asigna a los campos EXISTENTES
+# `proposal_frozen_cost_*` de erpnext_proposals (sin Custom Fields nuevos) con un `source` marcador, de modo
+# que el guardado/versionamiento/formalización lo PRESERVEN (el materializador force=False salta las filas ya
+# marcadas) y solo una sincronización explícita de costos (force) lo sustituya por el costo del catálogo.
+
+DEFAULT_ALT_SURCHARGE_FALLBACK = 0.0
+# `source` marcador del costo congelado ajustado: deja traza del origen (proveedor alternativo Microsoft NCE)
+# y actúa como marcador de "ya materializado" para el resolver genérico de erpnext_proposals.
+MS_ALT_FROZEN_SOURCE = "microsoft_nce_alt"
+
+
+@frappe.whitelist()
+def get_default_alt_supplier_surcharge_pct():
+	"""% de incremento por proveedor alternativo predeterminado (configurable en 'Microsoft Catalog Sync').
+
+	Fuente única: el campo `alt_supplier_surcharge_pct` del Single; fallback 0.0 si no está configurado. Es
+	solo el VALOR INICIAL que el cotizador propone por renglón; el usuario puede ajustarlo por licencia.
+	"""
+	val = frappe.db.get_single_value("Microsoft Catalog Sync", "alt_supplier_surcharge_pct")
+	return flt(val) if val not in (None, "") else DEFAULT_ALT_SURCHARGE_FALLBACK
+
+
+def _effective_surcharge_pct(alt_supplier, surcharge_pct):
+	"""% efectivo a aplicar. 0 si el proveedor alternativo NO está activo. Si está activo y no se provee un
+	%, cae al default configurado. Valida que no sea negativo (fail-closed)."""
+	if not cint(alt_supplier):
+		return 0.0
+	pct = get_default_alt_supplier_surcharge_pct() if surcharge_pct in (None, "") else flt(surcharge_pct)
+	if pct < 0:
+		raise QuoterError("El incremento por proveedor alternativo no puede ser negativo.")
+	return pct
+
+
+def _surcharge_factor(pct):
+	"""Factor multiplicativo (1 + pct/100), aplicado UNA sola vez sobre el costo original del catálogo."""
+	return 1.0 + flt(pct) / 100.0
+
+
+def resolve_frozen_cost_fields(item_code, transaction_date, company, surcharge_pct):
+	"""Campos `proposal_frozen_cost_*` (moneda BASE de la Company) con el incremento aplicado sobre el costo
+	ORIGINAL del catálogo. Reutiliza el resolver genérico de erpnext_proposals (SIN `target_currency` → base
+	normalizada, idéntico a lo que materializa `_materialize_item_costs`) y conserva la trazabilidad ADR-0024:
+	importe origen x factor, FX intacto, de modo que `rate == source_amount x exchange_rate` sigue cuadrando.
+	Fail-closed si el costo base es irresoluble (no se degrada a 0)."""
+	resolver = _get_resolver()
+	ec = resolver(item_code, uom=STOCK_UOM, transaction_date=transaction_date, company=company)
+	if ec.amount is None:
+		raise QuoterError(
+			f"Costo externo base irresoluble ({ec.source}) para {item_code!r}: revise tipo de cambio / "
+			f"Price List de compra. No se aplica incremento sobre un costo indefinido."
+		)
+	factor = _surcharge_factor(surcharge_pct)
+	src_amt = (flt(ec.source_amount) * factor) if ec.source_amount is not None else None
+	return {
+		"proposal_frozen_cost_rate": flt(ec.amount) * factor,
+		"proposal_frozen_cost_source": MS_ALT_FROZEN_SOURCE,
+		"proposal_frozen_cost_currency": ec.normalized_currency or "",
+		"proposal_frozen_cost_source_amount": src_amt,
+		"proposal_frozen_cost_source_currency": ec.source_currency or "",
+		"proposal_frozen_cost_exchange_rate": ec.exchange_rate,
+	}
+
+
 @frappe.whitelist()
 def get_next_options(selected: str | None = None):
 	if isinstance(selected, str):
@@ -451,31 +517,66 @@ def get_price_preview(
 	company: str | None = None,
 	currency: str | None = None,
 	transaction_date: str | None = None,
+	alt_supplier: int = 0,
+	surcharge_pct: float | None = None,
 ):
 	"""Preview de precio. Deriva el contexto (moneda/fecha/company) de la Quotation PERSISTIDA o, si es
 	NUEVA/sin guardar, del contexto EXPLÍCITO del formulario. Fail-closed si falta contexto. Sigue
-	llamando exactamente a resolve_cost + price_summary (misma y única lógica económica)."""
+	llamando exactamente a resolve_cost + price_summary (misma y única lógica económica).
+
+	Proveedor alternativo (ADR-0006): si `alt_supplier`, aplica el % de incremento sobre el costo ORIGINAL
+	del catálogo ANTES de calcular el precio de venta (así precio y rentabilidad consideran el costo
+	ajustado). Devuelve además `frozen_cost` (campos `proposal_frozen_cost_*` en moneda base) para que la
+	ruta de Quotation NUEVA (alta cliente) fije el costo congelado en la fila antes del primer guardado."""
 	item_code = _load_valid_item(offer_key)
 	company, currency, transaction_date = _pricing_context(quotation, company, currency, transaction_date)
+	pct = _effective_surcharge_pct(alt_supplier, surcharge_pct)
 	cost = resolve_cost(item_code, transaction_date, currency, company)
-	return price_summary(_summary_for(item_code), cost, qty, margin_pct)
+	summary = price_summary(_summary_for(item_code), cost * _surcharge_factor(pct), qty, margin_pct)
+	summary["alt_supplier"] = bool(pct)
+	summary["surcharge_pct"] = pct
+	summary["cost_unit_catalog"] = round(cost, 4)  # costo por periodo SIN incremento (transparencia)
+	if pct:
+		summary["frozen_cost"] = resolve_frozen_cost_fields(item_code, transaction_date, company, pct)
+	return summary
 
 
 @frappe.whitelist()
-def add_license_to_quotation(quotation: str, offer_key: str, qty: float, margin_pct: float):
-	"""Destino VENTA: agrega el Item Microsoft como línea Quotation Item con rate calculado."""
+def add_license_to_quotation(
+	quotation: str,
+	offer_key: str,
+	qty: float,
+	margin_pct: float,
+	alt_supplier: int = 0,
+	surcharge_pct: float | None = None,
+):
+	"""Destino VENTA: agrega el Item Microsoft como línea Quotation Item con rate calculado.
+
+	Proveedor alternativo (ADR-0006): si `alt_supplier`, el precio se calcula sobre el costo ORIGINAL del
+	catálogo incrementado, y el costo ajustado se asigna a los campos EXISTENTES `proposal_frozen_cost_*`
+	de la fila ANTES de guardar. Como quedan con `source` marcado, el materializador de erpnext_proposals
+	(`_materialize_item_costs`, force=False) los PRESERVA en este y en los guardados posteriores; solo una
+	sincronización explícita de costos (force) los sustituye por el costo vigente del catálogo."""
 	q = frappe.get_doc("Quotation", quotation)
 	q.check_permission("write")
 	if q.docstatus != 0:
 		raise QuoterError("La Quotation no esta en Draft.")
 	qty = require_whole_qty(qty)
 	item_code = _load_valid_item(offer_key)
+	pct = _effective_surcharge_pct(alt_supplier, surcharge_pct)
 	cost = resolve_cost(item_code, q.transaction_date, q.currency, q.company)
-	summary = price_summary(_summary_for(item_code), cost, qty, margin_pct)
-	q.append("items", {"item_code": item_code, "qty": summary["qty"], "rate": summary["price_unit"]})
+	summary = price_summary(_summary_for(item_code), cost * _surcharge_factor(pct), qty, margin_pct)
+	row = q.append("items", {"item_code": item_code, "qty": summary["qty"], "rate": summary["price_unit"]})
+	if pct:
+		# Costo ajustado congelado (moneda base) ANTES del save → el marcador hace que el materializador
+		# force=False lo preserve en vez de re-resolver el costo del catálogo.
+		for field, value in resolve_frozen_cost_fields(item_code, q.transaction_date, q.company, pct).items():
+			row.set(field, value)
 	q.save()
 	summary["quotation"] = q.name
 	summary["destination"] = "sale"
+	summary["alt_supplier"] = bool(pct)
+	summary["surcharge_pct"] = pct
 	return summary
 
 

@@ -1,5 +1,22 @@
 # Changelog — acti_customs
 
+## [0.7.0] — 2026-12-07
+
+### Added
+- **Cotizador Microsoft — incremento de costo por proveedor alternativo (ADR-0006).** Por renglón de
+  licencia, un check **"Proveedor alternativo"** (desmarcado por defecto) y un **"Incremento %"** editable
+  aplican un incremento sobre el costo **original del catálogo** (no acumulativo). El costo ajustado se
+  refleja en **precio de venta y rentabilidad** y se asigna a los campos existentes `proposal_frozen_cost_*`
+  de `erpnext_proposals` (sin Custom Fields nuevos) con `source = microsoft_nce_alt`, de modo que se
+  **conserva** en guardado/versionamiento/formalización/PDF/reportes. Solo la **sincronización explícita de
+  costos** (resync con "Costos externos", erpnext_proposals v0.40.0) lo sustituye por el costo del catálogo.
+- **% de incremento predeterminado configurable** en el Single *Microsoft Catalog Sync*
+  (`alt_supplier_surcharge_pct`), editable por licencia en el cotizador.
+
+### Notas
+- Requiere `erpnext_proposals` v0.40.0+. No modifica listas de precios ni otras licencias. Requiere
+  `bench build` (cambio de JS) y `bench migrate` (campo nuevo del Single).
+
 ## [0.4.3] — 2026-10-13
 
 ### Fixed
