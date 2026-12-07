@@ -12,6 +12,13 @@
   costos** (resync con "Costos externos", erpnext_proposals v0.40.0) lo sustituye por el costo del catálogo.
 - **% de incremento predeterminado configurable** en el Single *Microsoft Catalog Sync*
   (`alt_supplier_surcharge_pct`), editable por licencia en el cotizador.
+- **Sugeridor de título comercial — taxonomía del cliente (ADR-0007; consume el hook genérico de
+  erpnext_proposals ADR-0035).** `proposal_title.classify` mapea la clasificación EXISTENTE —Item Group de
+  los artículos (consciente del árbol: gana el ancla más específica) y, como respaldo, el nombre del
+  Proposal Template— a uno de ocho títulos naturales (licenciamiento Microsoft / de software, consultoría,
+  servicios profesionales, bolsa de horas, infraestructura tecnológica, suministro de equipos, o el genérico
+  «Propuesta comercial»). Registrado en `proposal_title_classifiers`. Sin campos, DocTypes ni clasificación
+  nueva.
 
 ### Notas
 - Requiere `erpnext_proposals` v0.40.0+. No modifica listas de precios ni otras licencias. Requiere

@@ -57,3 +57,7 @@ fixtures = [
 # Testing
 # -------
 # before_tests = "acti_customs.install.before_tests"
+
+# Clasificador de título comercial (Opción II, ADR-0035 de erpnext_proposals): aporta la TAXONOMÍA del
+# cliente (Item Group / Proposal Template → título natural). erpnext_proposals orquesta y agrega.
+proposal_title_classifiers = ["acti_customs.acti_customizations.proposal_title.classify"]
