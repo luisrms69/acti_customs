@@ -451,3 +451,13 @@ frappe.ui.form.on("Quotation", {
 		}
 	},
 });
+
+// ── Ocultar «Escanear código de barras» en Quotation (Acuerdo — solo este cliente) ──────────────
+// `scan_barcode` es un campo NATIVO de ERPNext. Aquí SOLO se oculta en el formulario (form-only), sin
+// borrarlo, sin Property Setter y sin alterar su comportamiento nativo. Es exclusivo de este cliente porque
+// acti_customs solo está instalada en sus sitios. Reversible (quitar este bloque lo vuelve a mostrar).
+frappe.ui.form.on("Quotation", {
+	refresh(frm) {
+		frm.set_df_property("scan_barcode", "hidden", 1);
+	},
+});

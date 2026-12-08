@@ -12,6 +12,10 @@
   costos** (resync con "Costos externos", erpnext_proposals v0.40.0) lo sustituye por el costo del catálogo.
 - **% de incremento predeterminado configurable** en el Single *Microsoft Catalog Sync*
   (`alt_supplier_surcharge_pct`), editable por licencia en el cotizador.
+- **Ocultar «Escanear código de barras» en Quotation (solo este cliente).** `scan_barcode` (campo NATIVO
+  de ERPNext) se oculta en el formulario por JS (`set_df_property hidden`), sin borrarlo, sin Property
+  Setter y sin alterar el comportamiento nativo; reversible. Exclusivo de este cliente (acti_customs solo
+  está en sus sitios).
 - **Sugeridor de título comercial — taxonomía del cliente (ADR-0007; consume el hook genérico de
   erpnext_proposals ADR-0035).** `proposal_title.classify` mapea la clasificación EXISTENTE —Item Group de
   los artículos (consciente del árbol: gana el ancla más específica) y, como respaldo, el nombre del
