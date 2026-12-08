@@ -20,9 +20,15 @@
   «Propuesta comercial»). Registrado en `proposal_title_classifiers`. Sin campos, DocTypes ni clasificación
   nueva.
 
+- **Alias de Customer — obligatorio y prellenado (ADR-0008).** El campo NATIVO `alias` de Customer pasa a
+  **obligatorio** (Property Setter `Customer-alias-reqd`, sin Custom Field ni DocType ni patch) y se
+  **prellena con `customer_name` al crear** (set-if-empty, `before_insert`): no sobrescribe un alias
+  capturado ni modifica el nombre fiscal (`customer_name`). Poblado inicial idempotente por one-off
+  (`one_offs/seed_customer_alias.py`, no versionado).
+
 ### Notas
 - Requiere `erpnext_proposals` v0.40.0+. No modifica listas de precios ni otras licencias. Requiere
-  `bench build` (cambio de JS) y `bench migrate` (campo nuevo del Single).
+  `bench build` (cambio de JS) y `bench migrate` (campo nuevo del Single y Property Setter del alias).
 
 ## [0.4.3] — 2026-10-13
 
