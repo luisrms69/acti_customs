@@ -1,5 +1,39 @@
 # Changelog — acti_customs
 
+## [0.7.0] — 2026-12-07
+
+### Added
+- **Cotizador Microsoft — incremento de costo por proveedor alternativo (ADR-0006).** Por renglón de
+  licencia, un check **"Proveedor alternativo"** (desmarcado por defecto) y un **"Incremento %"** editable
+  aplican un incremento sobre el costo **original del catálogo** (no acumulativo). El costo ajustado se
+  refleja en **precio de venta y rentabilidad** y se asigna a los campos existentes `proposal_frozen_cost_*`
+  de `erpnext_proposals` (sin Custom Fields nuevos) con `source = microsoft_nce_alt`, de modo que se
+  **conserva** en guardado/versionamiento/formalización/PDF/reportes. Solo la **sincronización explícita de
+  costos** (resync con "Costos externos", erpnext_proposals v0.40.0) lo sustituye por el costo del catálogo.
+- **% de incremento predeterminado configurable** en el Single *Microsoft Catalog Sync*
+  (`alt_supplier_surcharge_pct`), editable por licencia en el cotizador.
+- **Ocultar «Escanear código de barras» en Quotation (solo este cliente).** `scan_barcode` (campo NATIVO
+  de ERPNext) se oculta en el formulario por JS (`set_df_property hidden`), sin borrarlo, sin Property
+  Setter y sin alterar el comportamiento nativo; reversible. Exclusivo de este cliente (acti_customs solo
+  está en sus sitios).
+- **Sugeridor de título comercial — taxonomía del cliente (ADR-0007; consume el hook genérico de
+  erpnext_proposals ADR-0035).** `proposal_title.classify` mapea la clasificación EXISTENTE —Item Group de
+  los artículos (consciente del árbol: gana el ancla más específica) y, como respaldo, el nombre del
+  Proposal Template— a uno de ocho títulos naturales (licenciamiento Microsoft / de software, consultoría,
+  servicios profesionales, bolsa de horas, infraestructura tecnológica, suministro de equipos, o el genérico
+  «Propuesta comercial»). Registrado en `proposal_title_classifiers`. Sin campos, DocTypes ni clasificación
+  nueva.
+
+- **Alias de Customer — obligatorio y prellenado (ADR-0008).** El campo NATIVO `alias` de Customer pasa a
+  **obligatorio** (Property Setter `Customer-alias-reqd`, sin Custom Field ni DocType ni patch) y se
+  **prellena con `customer_name` al crear** (set-if-empty, `before_insert`): no sobrescribe un alias
+  capturado ni modifica el nombre fiscal (`customer_name`). Poblado inicial idempotente por one-off
+  (`one_offs/seed_customer_alias.py`, no versionado).
+
+### Notas
+- Requiere `erpnext_proposals` v0.40.0+. No modifica listas de precios ni otras licencias. Requiere
+  `bench build` (cambio de JS) y `bench migrate` (campo nuevo del Single y Property Setter del alias).
+
 ## [0.4.3] — 2026-10-13
 
 ### Fixed

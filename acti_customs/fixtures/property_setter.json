@@ -1,0 +1,13 @@
+[
+ {
+  "doctype": "Property Setter",
+  "name": "Customer-alias-reqd",
+  "is_system_generated": 0,
+  "doctype_or_field": "DocField",
+  "doc_type": "Customer",
+  "field_name": "alias",
+  "property": "reqd",
+  "property_type": "Check",
+  "value": "1"
+ }
+]

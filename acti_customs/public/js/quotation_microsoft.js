@@ -29,6 +29,8 @@ acti_customs.ms.open_dialog = function (frm) {
 		"detalle_sb",
 		"qty",
 		"margin_pct",
+		"alt_supplier",
+		"surcharge_pct",
 		"acciones_sb",
 		"btn_sale",
 		"btn_cost",
@@ -65,6 +67,23 @@ acti_customs.ms.open_dialog = function (frm) {
 		default: 20,
 		description: __("Solo aplica a 'Agregar a cotización'"),
 	});
+	// Proveedor alternativo (ADR-0006): check POR RENGLÓN (desmarcado por defecto) + % de incremento
+	// editable por licencia. El incremento se aplica sobre el costo ORIGINAL del catálogo; afecta precio
+	// de venta y rentabilidad (costo congelado). Solo aplica al destino "Agregar a cotización".
+	fields.push({ fieldtype: "Column Break" });
+	fields.push({
+		fieldtype: "Check",
+		fieldname: "alt_supplier",
+		label: __("Proveedor alternativo"),
+		default: 0,
+		description: __("Incrementa el costo del catálogo (solo venta)"),
+	});
+	fields.push({
+		fieldtype: "Float",
+		fieldname: "surcharge_pct",
+		label: __("Incremento %"),
+		default: 0,
+	});
 	fields.push({ fieldtype: "Section Break" });
 	fields.push({ fieldtype: "HTML", fieldname: "preview" });
 	fields.push({ fieldtype: "Section Break", fieldname: "acciones_sb" });
@@ -100,11 +119,17 @@ acti_customs.ms.open_dialog = function (frm) {
 
 	// Muestra u oculta el bloque de detalle (cantidad/margen/resumen/acciones). Antes de resolver una
 	// oferta exacta, todo esto permanece oculto.
+	// El campo "Incremento %" solo es visible cuando "Proveedor alternativo" está marcado.
+	const toggle_surcharge = () => {
+		d.set_df_property("surcharge_pct", "hidden", d.get_value("alt_supplier") ? 0 : 1);
+	};
+
 	const show_detail = (on) => {
 		DETAIL_FIELDS.forEach((fn) => d.set_df_property(fn, "hidden", on ? 0 : 1));
 		// "Agregar como costo" (required_items) queda FUERA DE ALCANCE en Quotation nueva por ahora:
 		// se oculta. En Quotation existente se muestra igual que en v0.3.0.
 		if (on && is_new) d.set_df_property("btn_cost", "hidden", 1);
+		if (on) toggle_surcharge();
 		if (!on) d.fields_dict.preview.$wrapper.empty();
 	};
 
@@ -143,6 +168,8 @@ acti_customs.ms.open_dialog = function (frm) {
 					offer_key: resolved.offer_key,
 					qty: d.get_value("qty"),
 					margin_pct: d.get_value("margin_pct"),
+					alt_supplier: d.get_value("alt_supplier") ? 1 : 0,
+					surcharge_pct: d.get_value("surcharge_pct"),
 					// Persistida → el backend usa la BD; nueva/sin guardar → usa este contexto del formulario.
 					quotation: frm.doc.name,
 					company: frm.doc.company,
@@ -163,7 +190,16 @@ acti_customs.ms.open_dialog = function (frm) {
 					rows.push(row(__("Facturación"), frappe.utils.escape_html(s.facturacion)));
 				rows.push(row(__("Segmento"), frappe.utils.escape_html(s.segment)));
 				rows.push(row(__("Cantidad"), flt(s.qty)));
-				rows.push(row(__("Costo unitario"), fmt(s.cost_unit)));
+				if (s.alt_supplier) {
+					rows.push(row(__("Costo catálogo"), fmt(s.cost_unit_catalog)));
+					rows.push(row(__("Incremento prov. alt."), flt(s.surcharge_pct) + "%"));
+				}
+				rows.push(
+					row(
+						s.alt_supplier ? __("Costo unitario (ajustado)") : __("Costo unitario"),
+						fmt(s.cost_unit)
+					)
+				);
 				rows.push(row(__("Margen"), flt(s.margin_pct) + "%"));
 				rows.push(row(__("Precio unitario"), fmt(s.price_unit)));
 				rows.push(row(__("Importe"), fmt(s.amount)));
@@ -264,6 +300,8 @@ acti_customs.ms.open_dialog = function (frm) {
 						offer_key,
 						qty,
 						margin_pct: d.get_value("margin_pct"),
+						alt_supplier: d.get_value("alt_supplier") ? 1 : 0,
+						surcharge_pct: d.get_value("surcharge_pct"),
 					},
 					freeze: true,
 					freeze_message: __("Agregando..."),
@@ -290,6 +328,8 @@ acti_customs.ms.open_dialog = function (frm) {
 					offer_key,
 					qty,
 					margin_pct: d.get_value("margin_pct"),
+					alt_supplier: d.get_value("alt_supplier") ? 1 : 0,
+					surcharge_pct: d.get_value("surcharge_pct"),
 					company: frm.doc.company,
 					currency: frm.doc.currency,
 					transaction_date: frm.doc.transaction_date,
@@ -316,6 +356,14 @@ acti_customs.ms.open_dialog = function (frm) {
 				frm.script_manager.trigger("item_code", row.doctype, row.name).then(() => {
 					frappe.model.set_value(row.doctype, row.name, "qty", s.qty);
 					frappe.model.set_value(row.doctype, row.name, "rate", s.price_unit);
+					// Proveedor alternativo: fijar el costo congelado AJUSTADO en la fila antes del primer
+					// guardado. El `source` marcado hace que el materializador de erpnext_proposals
+					// (force=False) lo preserve en vez de re-resolver el costo del catálogo.
+					if (s.alt_supplier && s.frozen_cost) {
+						Object.keys(s.frozen_cost).forEach((k) => {
+							frappe.model.set_value(row.doctype, row.name, k, s.frozen_cost[k]);
+						});
+					}
 					frm.refresh_field("items");
 					d.hide();
 					frappe.show_alert({
@@ -334,6 +382,12 @@ acti_customs.ms.open_dialog = function (frm) {
 	});
 	d.fields_dict.qty.$wrapper.on("change", "input", render_preview);
 	d.fields_dict.margin_pct.$wrapper.on("change", "input", render_preview);
+	// Proveedor alternativo: al (des)marcar, mostrar/ocultar el % y recalcular; al cambiar el %, recalcular.
+	d.fields_dict.alt_supplier.$wrapper.on("change", "input", () => {
+		toggle_surcharge();
+		render_preview();
+	});
+	d.fields_dict.surcharge_pct.$wrapper.on("change", "input", render_preview);
 
 	// Cantidad: impedir DESDE EL INPUT capturar "." "," "e" "-" "+" o cualquier no-dígito, para que
 	// "3.5" NUNCA llegue a Frappe a truncarse a 3. keypress bloquea el caracter; input sanea pegado.
@@ -346,6 +400,16 @@ acti_customs.ms.open_dialog = function (frm) {
 		const clean = raw.replace(/[^0-9]/g, "");
 		if (clean !== raw) $qty.val(clean); // conserva solo dígitos; no permite fracciones
 	});
+
+	// % de incremento predeterminado (configurable en Microsoft Catalog Sync). Solo precarga el valor
+	// inicial del campo; la casilla "Proveedor alternativo" sigue desmarcada por defecto.
+	frappe
+		.xcall(
+			"acti_customs.acti_customizations.microsoft.quoter.get_default_alt_supplier_surcharge_pct"
+		)
+		.then((pct) => {
+			if (pct && !flt(d.get_value("surcharge_pct"))) d.set_value("surcharge_pct", flt(pct));
+		});
 
 	// Estado inicial: oculta detalle/acciones y ejecuta de inmediato el primer paso del selector.
 	show_detail(false);
@@ -385,5 +449,15 @@ frappe.ui.form.on("Quotation", {
 				apply_default_ms_currency_then(frm, () => acti_customs.ms.open_dialog(frm))
 			);
 		}
+	},
+});
+
+// ── Ocultar «Escanear código de barras» en Quotation (Acuerdo — solo este cliente) ──────────────
+// `scan_barcode` es un campo NATIVO de ERPNext. Aquí SOLO se oculta en el formulario (form-only), sin
+// borrarlo, sin Property Setter y sin alterar su comportamiento nativo. Es exclusivo de este cliente porque
+// acti_customs solo está instalada en sus sitios. Reversible (quitar este bloque lo vuelve a mostrar).
+frappe.ui.form.on("Quotation", {
+	refresh(frm) {
+		frm.set_df_property("scan_barcode", "hidden", 1);
 	},
 });

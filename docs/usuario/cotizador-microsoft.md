@@ -38,6 +38,16 @@ Cuando queda **una sola oferta**, se habilitan la cantidad, el margen y el resum
 La licencia se **vende** al cliente: se agrega como línea normal de la cotización
 (`Quotation Item`) con la cantidad indicada y el precio de venta (calculado con el margen).
 
+> **Proveedor alternativo (incremento de costo).** Si la licencia se surte con el **proveedor
+> alternativo** (costo superior), marca la casilla **"Proveedor alternativo"** en el renglón y ajusta el
+> **"Incremento %"** (viene con el valor predeterminado configurado en *Microsoft Catalog Sync*, editable
+> por licencia). El incremento se aplica sobre el **costo original del catálogo** (no se acumula) y afecta
+> tanto el **precio de venta** como la **rentabilidad** (costo congelado de la línea). El costo ajustado
+> **se conserva** al guardar, versionar, formalizar y generar PDF/reportes; **solo** la acción
+> *Sincronizar alcance desde catálogo* marcando **"Costos externos"** lo devuelve al costo vigente del
+> catálogo. El resumen muestra el **costo catálogo**, el **incremento** y el **costo unitario ajustado**.
+> La casilla está **desmarcada por defecto** y solo aplica al destino "Agregar a cotización".
+
 ### Agregar como costo
 La licencia es un **insumo** para prestar el servicio y **no** debe aparecer como línea comercial:
 se agrega a la tabla de **Items requeridos** de la propuesta (Item + cantidad). El costo y su
