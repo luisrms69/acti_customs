@@ -12,9 +12,8 @@ para la venta se obtiene de la infraestructura de costo de ERPNext a través del
 bruto: `precio = ROUNDUP(costo / (1 - margen), 2)`.
 """
 
-import math
-
 import frappe
+from frappe import _
 from frappe.utils import cint, flt
 
 from acti_customs.acti_customizations.microsoft.keys import (
@@ -241,15 +240,39 @@ def require_whole_qty(qty):
 
 
 def roundup2(value):
-	"""ROUNDUP a 2 decimales (siempre hacia arriba)."""
-	return math.ceil(round(flt(value) * 100.0, 6)) / 100.0
+	"""ROUNDUP a 2 decimales (siempre hacia arriba).
+
+	Delegado al motor económico genérico de ``erpnext_proposals`` (fuente única del redondeo comercial;
+	ADR-0038). Import diferido: preserva la independencia de acti en tiempo de import."""
+	from erpnext_proposals.erpnext_proposals.utils.configurator import roundup2 as _roundup2
+
+	return _roundup2(value)
 
 
 def compute_unit_price(cost, margin_fraction):
-	cost = flt(cost)
-	if cost <= 0:
-		return 0.0
-	return roundup2(cost / (1.0 - margin_fraction))
+	"""Precio de venta por margen BRUTO, delegado al motor económico genérico de ``erpnext_proposals``
+	(«un costo, un origen»; ADR-0038): ``precio = ROUNDUP(costo / (1 - margen), 2)``. El guard previo de
+	``price_summary`` mantiene ``margin_fraction`` en ``[0, 1)``."""
+	from erpnext_proposals.erpnext_proposals.utils.configurator import price_from_cost_and_margin
+
+	return price_from_cost_and_margin(cost, margin_fraction)
+
+
+def capture_profile():
+	"""Handler declarativo del perfil de captura «catálogo externo» del catálogo Microsoft (ADR-0038).
+
+	Lo consume ``erpnext_proposals`` por el hook ``proposal_capture_profiles``
+	(``get_capture_profile_handlers``): erpnext_proposals permanece genérico (no conoce el catálogo) y acti
+	aporta la identidad del catálogo (Item Group) y el punto de entrada de captura en cliente — el mismo
+	diálogo que ya usa el botón del cotizador (``acti_customs.ms.open_dialog``)."""
+	from erpnext_proposals.erpnext_proposals.utils.configurator import PROFILE_EXTERNAL
+
+	return {
+		"profile": PROFILE_EXTERNAL,
+		"item_group": ITEM_GROUP,
+		"label": _("Cotizador Microsoft"),
+		"client_handler": "acti_customs.ms.open_dialog",
+	}
 
 
 def commitment_cycles(term_duration, billing_plan):
