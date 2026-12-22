@@ -38,6 +38,13 @@ Cuando queda **una sola oferta**, se habilitan la cantidad, el margen y el resum
 La licencia se **vende** al cliente: se agrega como línea normal de la cotización
 (`Quotation Item`) con la cantidad indicada y el precio de venta (calculado con el margen).
 
+> **Duración del contrato (meses).** El diálogo incluye el campo **"Duración del contrato (meses)"**, que
+> fija la duración contractual del licenciamiento **independiente del compromiso propio del SKU** (p. ej. un
+> SKU anual P1Y contratado por 36 meses = 3 renovaciones anuales). Viene **precargado con el término del
+> SKU** (comportamiento por defecto sin cambios); si lo ajustas, el **precio contractual** y el **número de
+> ciclos de facturación** se escalan a esa duración, y la línea conserva su duración individual (se refleja
+> en el calendario económico de la propuesta). El resumen muestra la **duración** y los **ciclos de facturación** resultantes.
+
 > **Proveedor alternativo (incremento de costo).** Si la licencia se surte con el **proveedor
 > alternativo** (costo superior), marca la casilla **"Proveedor alternativo"** en el renglón y ajusta el
 > **"Incremento %"** (viene con el valor predeterminado configurado en *Microsoft Catalog Sync*, editable

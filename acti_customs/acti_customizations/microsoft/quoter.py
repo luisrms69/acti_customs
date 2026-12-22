@@ -288,7 +288,22 @@ def commitment_cycles(term_duration, billing_plan):
 	return max(1, round(flt(commitment_months) / interval_months))
 
 
-def price_summary(summary, cost, qty, margin_pct):
+def cycles_for_duration(contract_months, billing_plan):
+	"""Inc-03: nº de CICLOS de facturación en una DURACIÓN contractual dada, independiente del término del SKU.
+	``cycles = round(contract_months / interval_months)`` con la MISMA cadencia de facturación que usa
+	``commitment_cycles``. Ej.: 36m anual→3, 36m mensual→36, 12m anual→1. `one_time`/sin facturación periódica
+	o sin duración → 1. Cuando ``contract_months`` == término del SKU, devuelve lo mismo que ``commitment_cycles``
+	(por eso el default conserva el comportamiento actual)."""
+	behavior, interval, interval_count, _commit = periodicity_from_ms("P1Y", billing_plan)
+	if behavior != "recurring" or not contract_months:
+		return 1
+	interval_months = (12 if interval == "Year" else 1) * (interval_count or 1)
+	if interval_months <= 0:
+		return 1
+	return max(1, round(flt(contract_months) / interval_months))
+
+
+def price_summary(summary, cost, qty, margin_pct, contract_months=None):
 	"""Resumen de precio a partir de un COSTO ya resuelto (en la moneda de la Quotation).
 
 	`summary` es el dict de `_item_summary`. `cost` viene del resolver de costo (Item Price + FX),
@@ -306,7 +321,18 @@ def price_summary(summary, cost, qty, margin_pct):
 		raise QuoterError("El margen debe ser >= 0 y < 100%.")
 	cost = flt(cost)
 	price_per_period = compute_unit_price(cost, margin_pct / 100.0)
-	cycles = commitment_cycles(summary.get("term_duration"), summary.get("billing_plan"))
+	# Inc-03: DURACIÓN contractual del licenciamiento (meses), independiente del término del SKU y del plazo del
+	# proyecto. Default = término del SKU (sin cambio de comportamiento). Si la preventa captura otra duración,
+	# los ciclos —y por tanto el precio contractual y el compromiso de la línea— se escalan a esa duración.
+	behavior, interval, interval_count, _commit = periodicity_from_ms(
+		summary.get("term_duration"), summary.get("billing_plan")
+	)
+	sku_term_months = cint(_commit)  # término propio del SKU en meses (P1Y→12, P3Y→36; 0 si one_time)
+	eff_months = cint(contract_months) if contract_months else sku_term_months
+	if eff_months and eff_months > 0:
+		cycles = cycles_for_duration(eff_months, summary.get("billing_plan"))
+	else:
+		cycles = commitment_cycles(summary.get("term_duration"), summary.get("billing_plan"))
 	price_unit = roundup2(price_per_period * cycles)  # precio unitario CONTRACTUAL
 	return {
 		"item": summary["item"],
@@ -318,6 +344,14 @@ def price_summary(summary, cost, qty, margin_pct):
 		"segment": summary["segment"],
 		"qty": qty,
 		"cycles": cycles,
+		# Inc-03: duración contractual efectiva + término del SKU (para el default del formulario) + snapshot
+		# económico (comportamiento/cadencia) derivado de los atributos Microsoft, para que la línea marque la
+		# excepción comercial cuando la duración difiere del término del SKU.
+		"contract_months": eff_months,
+		"sku_term_months": sku_term_months,
+		"economic_behavior": behavior or "",
+		"billing_interval": interval or "",
+		"billing_interval_count": cint(interval_count),
 		"cost_unit": round(cost, 4),  # costo POR PERIODO (catálogo, intacto)
 		"cost_unit_contractual": round(cost * cycles, 4),
 		"margin_pct": margin_pct,
@@ -542,6 +576,7 @@ def get_price_preview(
 	transaction_date: str | None = None,
 	alt_supplier: int = 0,
 	surcharge_pct: float | None = None,
+	contract_months: int | None = None,
 ):
 	"""Preview de precio. Deriva el contexto (moneda/fecha/company) de la Quotation PERSISTIDA o, si es
 	NUEVA/sin guardar, del contexto EXPLÍCITO del formulario. Fail-closed si falta contexto. Sigue
@@ -555,7 +590,13 @@ def get_price_preview(
 	company, currency, transaction_date = _pricing_context(quotation, company, currency, transaction_date)
 	pct = _effective_surcharge_pct(alt_supplier, surcharge_pct)
 	cost = resolve_cost(item_code, transaction_date, currency, company)
-	summary = price_summary(_summary_for(item_code), cost * _surcharge_factor(pct), qty, margin_pct)
+	summary = price_summary(
+		_summary_for(item_code),
+		cost * _surcharge_factor(pct),
+		qty,
+		margin_pct,
+		contract_months=contract_months,
+	)
 	summary["alt_supplier"] = bool(pct)
 	summary["surcharge_pct"] = pct
 	summary["cost_unit_catalog"] = round(cost, 4)  # costo por periodo SIN incremento (transparencia)
@@ -572,6 +613,7 @@ def add_license_to_quotation(
 	margin_pct: float,
 	alt_supplier: int = 0,
 	surcharge_pct: float | None = None,
+	contract_months: int | None = None,
 ):
 	"""Destino VENTA: agrega el Item Microsoft como línea Quotation Item con rate calculado.
 
@@ -588,13 +630,31 @@ def add_license_to_quotation(
 	item_code = _load_valid_item(offer_key)
 	pct = _effective_surcharge_pct(alt_supplier, surcharge_pct)
 	cost = resolve_cost(item_code, q.transaction_date, q.currency, q.company)
-	summary = price_summary(_summary_for(item_code), cost * _surcharge_factor(pct), qty, margin_pct)
+	summary = price_summary(
+		_summary_for(item_code),
+		cost * _surcharge_factor(pct),
+		qty,
+		margin_pct,
+		contract_months=contract_months,
+	)
 	row = q.append("items", {"item_code": item_code, "qty": summary["qty"], "rate": summary["price_unit"]})
 	if pct:
 		# Costo ajustado congelado (moneda base) ANTES del save → el marcador hace que el materializador
 		# force=False lo preserve en vez de re-resolver el costo del catálogo.
 		for field, value in resolve_frozen_cost_fields(item_code, q.transaction_date, q.company, pct).items():
 			row.set(field, value)
+	# Inc-03: si la duración contractual difiere del término propio del SKU, fijar el compromiso de la línea
+	# como EXCEPCIÓN comercial para que la materialización económica de erpnext_proposals lo PRESERVE (no lo
+	# re-derive al término del SKU). Reusa el helper genérico; sin él (erpnext_proposals ausente) se omite.
+	if cint(summary.get("contract_months")) and cint(summary.get("contract_months")) != cint(
+		summary.get("sku_term_months")
+	):
+		try:
+			from erpnext_proposals.erpnext_proposals.utils.quotation import apply_line_commitment_exception
+
+			apply_line_commitment_exception(row, q.company, summary.get("contract_months"))
+		except ImportError:
+			pass
 	q.save()
 	summary["quotation"] = q.name
 	summary["destination"] = "sale"
