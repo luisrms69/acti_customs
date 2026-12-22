@@ -313,7 +313,21 @@ acti_customs.ms.open_dialog = function (frm) {
 							message: __("Agregado a cotización: {0}", [resolved.display]),
 							indicator: "green",
 						});
-						frm.reload_doc();
+						// Inc-05: esta ruta agrega la línea en el SERVIDOR y recarga el documento, por lo que NO
+						// dispara el evento nativo `item_code` (que es el disparador único de la sugerencia de
+						// plantilla de erpnext_proposals). Tras recargar, invocamos ese MISMO mecanismo con el
+						// item devuelto por el summary — no es otro handler ni un mecanismo paralelo; degrada sin
+						// error si erpnext_proposals no está presente.
+						frm.reload_doc().then(() => {
+							const cfg = (window.erpnext_proposals || {}).configurator;
+							if (
+								cfg &&
+								typeof cfg._suggest_template === "function" &&
+								r.message.item
+							) {
+								cfg._suggest_template(frm, r.message.item);
+							}
+						});
 					}
 				});
 			return;
