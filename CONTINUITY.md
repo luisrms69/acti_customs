@@ -2,9 +2,32 @@
 
 > Solo para recuperación de contexto de sesión. No es plan, backlog ni documentación.
 
-**Fecha:** 2026-12-08
-**Rama activa:** `feat/microsoft-alt-supplier-surcharge` (base `upstream/version-16` = v0.6.0 → objetivo **v0.7.0**, MINOR)
-**Tarea actual:** Cerrar el ciclo con PR a `version-16` (v0.7.0), antes del «cotizador comercial integral».
+**Fecha:** 2026-12-22
+**Rama activa:** `feat/commercial-configurator-integration` (base `upstream/version-16` = v0.7.0 → objetivo **v0.8.0**, MINOR)
+**Tarea actual:** Integración del Cotizador Microsoft con el configurador comercial de erpnext_proposals (Inc-05 fix + Inc-03 duración contractual).
+
+---
+
+## PR actual — v0.8.0 (`feat/commercial-configurator-integration`)
+
+Commits:
+- `1ae7f6a` — **fix Inc-05**: tras `add_license_to_quotation` + `reload_doc()` (ruta server que NO dispara el evento
+  nativo `item_code`), el cotizador invoca el disparador único de sugerencia de plantilla de erpnext_proposals
+  (`configurator._suggest_template`); sin handler nuevo ni paralelo; guard `typeof` para degradar sin erpnext_proposals.
+- `236729c` — **Inc-03 duración contractual**: campo «Duración del contrato (meses)» en el diálogo (default = término del
+  SKU); `cycles_for_duration` + `price_summary(contract_months=)` escalan precio contractual y ciclos; marca la línea
+  como excepción vía `erpnext_proposals.apply_line_commitment_exception`. Docs de usuario actualizadas.
+- bump `0.7.0 → 0.8.0` + CONTINUITY (este commit).
+
+**Dependencia cross-repo:** requiere **erpnext_proposals v0.47.0** (expone `apply_line_commitment_exception`, el hook
+`proposal_capture_profiles` y `configurator._suggest_template`). **Orden de integración: mergear PRIMERO
+erpnext_proposals (#98), luego este PR.** Degrada sin error si erpnext_proposals no está (try/except + typeof).
+
+**Limitación de pruebas:** acti_customs **no tiene site de pruebas declarado en `/test-guard`**; no se corrió su suite
+por el procedimiento estándar. Validación disponible: pricing read-only (default sin cambios; 36m anual→3 ciclos) +
+flujo end-to-end validado en GUI por el usuario (SAL-QTN real, licenciamiento anual sobre 48/60).
+
+> El contexto previo (v0.7.0 y anteriores) se conserva abajo como historial.
 
 ---
 

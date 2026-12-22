@@ -77,3 +77,8 @@ doc_events = {
 # Clasificador de título comercial (Opción II, ADR-0035 de erpnext_proposals): aporta la TAXONOMÍA del
 # cliente (Item Group / Proposal Template → título natural). erpnext_proposals orquesta y agrega.
 proposal_title_classifiers = ["acti_customs.acti_customizations.proposal_title.classify"]
+
+# Perfil de captura «catálogo externo» (configurador comercial de erpnext_proposals, ADR-0038): registra el
+# catálogo Microsoft (Item Group + diálogo de captura en cliente) para que el configurador lo descubra y
+# despache. erpnext_proposals permanece genérico; acti aporta el catálogo concreto.
+proposal_capture_profiles = ["acti_customs.acti_customizations.microsoft.quoter.capture_profile"]

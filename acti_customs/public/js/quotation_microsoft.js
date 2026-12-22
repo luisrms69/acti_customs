@@ -29,6 +29,7 @@ acti_customs.ms.open_dialog = function (frm) {
 		"detalle_sb",
 		"qty",
 		"margin_pct",
+		"contract_months",
 		"alt_supplier",
 		"surcharge_pct",
 		"acciones_sb",
@@ -66,6 +67,16 @@ acti_customs.ms.open_dialog = function (frm) {
 		label: __("Margen %"),
 		default: 20,
 		description: __("Solo aplica a 'Agregar a cotización'"),
+	});
+	// Inc-03: duración contractual del licenciamiento (meses), independiente del compromiso del SKU y del plazo
+	// del proyecto. Se precarga con el término del SKU al resolver la oferta (render_preview); el vendedor puede
+	// cambiarla. Escala ciclos → precio contractual, y fija el compromiso de la línea como excepción comercial.
+	fields.push({ fieldtype: "Column Break" });
+	fields.push({
+		fieldtype: "Int",
+		fieldname: "contract_months",
+		label: __("Duración del contrato (meses)"),
+		description: __("Independiente del compromiso del SKU. Por defecto = término del SKU."),
 	});
 	// Proveedor alternativo (ADR-0006): check POR RENGLÓN (desmarcado por defecto) + % de incremento
 	// editable por licencia. El incremento se aplica sobre el costo ORIGINAL del catálogo; afecta precio
@@ -170,6 +181,7 @@ acti_customs.ms.open_dialog = function (frm) {
 					margin_pct: d.get_value("margin_pct"),
 					alt_supplier: d.get_value("alt_supplier") ? 1 : 0,
 					surcharge_pct: d.get_value("surcharge_pct"),
+					contract_months: d.get_value("contract_months") || null, // Inc-03: duración contractual
 					// Persistida → el backend usa la BD; nueva/sin guardar → usa este contexto del formulario.
 					quotation: frm.doc.name,
 					company: frm.doc.company,
@@ -180,6 +192,11 @@ acti_customs.ms.open_dialog = function (frm) {
 			.then((r) => {
 				const s = r.message;
 				if (!s) return;
+				// Inc-03: precargar la duración con el término del SKU en la primera resolución (sin pisar lo que
+				// el vendedor haya capturado). Si la cambia, el input re-dispara render_preview y recalcula.
+				if (!flt(d.get_value("contract_months")) && flt(s.sku_term_months)) {
+					d.fields_dict.contract_months.set_value(cint(s.sku_term_months));
+				}
 				const row = (k, v) =>
 					`<tr><td class='text-muted'>${k}</td><td style='text-align:right'><b>${v}</b></td></tr>`;
 				const rows = [row(__("Nombre"), frappe.utils.escape_html(s.display))];
@@ -190,6 +207,15 @@ acti_customs.ms.open_dialog = function (frm) {
 					rows.push(row(__("Facturación"), frappe.utils.escape_html(s.facturacion)));
 				rows.push(row(__("Segmento"), frappe.utils.escape_html(s.segment)));
 				rows.push(row(__("Cantidad"), flt(s.qty)));
+				// Inc-03: duración contractual + nº de ciclos de facturación resultantes (transparencia para el vendedor).
+				if (s.contract_months)
+					rows.push(
+						row(
+							__("Duración del contrato"),
+							flt(s.contract_months) + " " + __("meses")
+						)
+					);
+				if (s.cycles) rows.push(row(__("Ciclos de facturación"), flt(s.cycles)));
 				if (s.alt_supplier) {
 					rows.push(row(__("Costo catálogo"), fmt(s.cost_unit_catalog)));
 					rows.push(row(__("Incremento prov. alt."), flt(s.surcharge_pct) + "%"));
@@ -302,6 +328,7 @@ acti_customs.ms.open_dialog = function (frm) {
 						margin_pct: d.get_value("margin_pct"),
 						alt_supplier: d.get_value("alt_supplier") ? 1 : 0,
 						surcharge_pct: d.get_value("surcharge_pct"),
+						contract_months: d.get_value("contract_months") || null, // Inc-03
 					},
 					freeze: true,
 					freeze_message: __("Agregando..."),
@@ -313,7 +340,21 @@ acti_customs.ms.open_dialog = function (frm) {
 							message: __("Agregado a cotización: {0}", [resolved.display]),
 							indicator: "green",
 						});
-						frm.reload_doc();
+						// Inc-05: esta ruta agrega la línea en el SERVIDOR y recarga el documento, por lo que NO
+						// dispara el evento nativo `item_code` (que es el disparador único de la sugerencia de
+						// plantilla de erpnext_proposals). Tras recargar, invocamos ese MISMO mecanismo con el
+						// item devuelto por el summary — no es otro handler ni un mecanismo paralelo; degrada sin
+						// error si erpnext_proposals no está presente.
+						frm.reload_doc().then(() => {
+							const cfg = (window.erpnext_proposals || {}).configurator;
+							if (
+								cfg &&
+								typeof cfg._suggest_template === "function" &&
+								r.message.item
+							) {
+								cfg._suggest_template(frm, r.message.item);
+							}
+						});
 					}
 				});
 			return;
@@ -330,6 +371,7 @@ acti_customs.ms.open_dialog = function (frm) {
 					margin_pct: d.get_value("margin_pct"),
 					alt_supplier: d.get_value("alt_supplier") ? 1 : 0,
 					surcharge_pct: d.get_value("surcharge_pct"),
+					contract_months: d.get_value("contract_months") || null, // Inc-03
 					company: frm.doc.company,
 					currency: frm.doc.currency,
 					transaction_date: frm.doc.transaction_date,
@@ -364,6 +406,28 @@ acti_customs.ms.open_dialog = function (frm) {
 							frappe.model.set_value(row.doctype, row.name, k, s.frozen_cost[k]);
 						});
 					}
+					// Inc-03: si la duración contractual difiere del término del SKU, fijar el snapshot económico de
+					// la línea como EXCEPCIÓN comercial (proposal_economic_state="exception") para que la
+					// materialización de erpnext_proposals PRESERVE el compromiso capturado y no lo re-derive al
+					// término del SKU en el primer guardado. En doc guardado esto lo hace el servidor
+					// (apply_line_commitment_exception); en doc nuevo (sin persistir) se fija aquí en el cliente.
+					if (
+						cint(s.contract_months) &&
+						cint(s.contract_months) !== cint(s.sku_term_months) &&
+						s.economic_behavior
+					) {
+						const eco = {
+							proposal_economic_behavior: s.economic_behavior,
+							proposal_billing_interval: s.billing_interval || "",
+							proposal_billing_interval_count: cint(s.billing_interval_count),
+							proposal_commitment_months: cint(s.contract_months),
+							proposal_distribute_over_term: 0,
+							proposal_economic_state: "exception",
+						};
+						Object.keys(eco).forEach((k) => {
+							frappe.model.set_value(row.doctype, row.name, k, eco[k]);
+						});
+					}
 					frm.refresh_field("items");
 					d.hide();
 					frappe.show_alert({
@@ -382,6 +446,7 @@ acti_customs.ms.open_dialog = function (frm) {
 	});
 	d.fields_dict.qty.$wrapper.on("change", "input", render_preview);
 	d.fields_dict.margin_pct.$wrapper.on("change", "input", render_preview);
+	d.fields_dict.contract_months.$wrapper.on("change", "input", render_preview); // Inc-03
 	// Proveedor alternativo: al (des)marcar, mostrar/ocultar el % y recalcular; al cambiar el %, recalcular.
 	d.fields_dict.alt_supplier.$wrapper.on("change", "input", () => {
 		toggle_surcharge();
