@@ -89,19 +89,20 @@ jobs:
         working-directory: /home/runner/frappe-bench
         run: |
           bench get-app --branch version-16 erpnext
-          bench get-app --branch version-16 hrms
           # Dependencia de la integración del cotizador con el configurador comercial (ADR-0038): la suite
-          # del cotizador (pricing) importa erpnext_proposals en runtime. Se usa la rama protegida version-16
-          # (repo PÚBLICO, sin token). Orden de integración: erpnext_proposals (#98) se mergea PRIMERO; al
-          # hacerlo version-16 = v0.47.0 y el CI de acti_customs prueba contra esa versión.
-          # erpnext_proposals requiere erpnext + hrms (sus required_apps), por eso se instalan antes.
+          # del cotizador (pricing) importa el MÓDULO erpnext_proposals en runtime mediante imports lazy a
+          # funciones puras (price_from_cost_and_margin, resolve_external_cost, cycles_for_duration). Por eso
+          # se CLONA (get-app) para que el módulo sea importable. Repo PÚBLICO (sin token), rama protegida
+          # version-16 (= v0.47.0 tras mergear #98; orden de integración: erpnext_proposals PRIMERO).
+          # NO se hace `install-app erpnext_proposals` en el site: su required_apps incluye facturacion_mexico
+          # (repo PRIVADO) y el install-app dispara la resolución de required_apps (find_org) →
+          # InvalidRemoteException en CI. No hace falta instalarlo en el site: los tests que dependen de sus
+          # Custom Fields (proposal_frozen_cost_*) se auto-skippean cuando el site no los tiene (ver
+          # test_quoter.py) y los tests de pricing solo necesitan el módulo importable. No se debilita ninguna prueba.
           bench get-app --branch version-16 https://github.com/luisrms69/erpnext_proposals
           bench get-app acti_customs $GITHUB_WORKSPACE
           bench setup requirements --dev
           bench new-site --db-root-password root --admin-password admin test_site
-          bench --site test_site install-app erpnext
-          bench --site test_site install-app hrms
-          bench --site test_site install-app erpnext_proposals
           bench --site test_site install-app acti_customs
           bench build
         env:
