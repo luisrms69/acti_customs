@@ -89,9 +89,19 @@ jobs:
         working-directory: /home/runner/frappe-bench
         run: |
           bench get-app --branch version-16 erpnext
+          bench get-app --branch version-16 hrms
+          # Dependencia de la integración del cotizador con el configurador comercial (ADR-0038): la suite
+          # del cotizador (pricing) importa erpnext_proposals en runtime. Se usa la rama protegida version-16
+          # (repo PÚBLICO, sin token). Orden de integración: erpnext_proposals (#98) se mergea PRIMERO; al
+          # hacerlo version-16 = v0.47.0 y el CI de acti_customs prueba contra esa versión.
+          # erpnext_proposals requiere erpnext + hrms (sus required_apps), por eso se instalan antes.
+          bench get-app --branch version-16 https://github.com/luisrms69/erpnext_proposals
           bench get-app acti_customs $GITHUB_WORKSPACE
           bench setup requirements --dev
           bench new-site --db-root-password root --admin-password admin test_site
+          bench --site test_site install-app erpnext
+          bench --site test_site install-app hrms
+          bench --site test_site install-app erpnext_proposals
           bench --site test_site install-app acti_customs
           bench build
         env:
