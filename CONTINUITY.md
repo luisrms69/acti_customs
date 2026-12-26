@@ -2,13 +2,42 @@
 
 > Solo para recuperación de contexto de sesión. No es plan, backlog ni documentación.
 
-**Fecha:** 2026-12-22
-**Rama activa:** `feat/commercial-configurator-integration` (base `upstream/version-16` = v0.7.0 → objetivo **v0.8.0**, MINOR)
-**Tarea actual:** Integración del Cotizador Microsoft con el configurador comercial de erpnext_proposals (Inc-05 fix + Inc-03 duración contractual).
+**Fecha:** 2026-12-25
+**Rama activa:** `fix/quoter-autofill-cost-center` (base `upstream/version-16` = v0.8.0 → objetivo **v0.8.1**, PATCH)
+**Tarea actual:** Fix del Cotizador Microsoft — autollenado de Proposal Cost Center al agregar licencia (reutiliza `_autofill_cost_center` de erpnext_proposals).
 
 ---
 
-## PR actual — v0.8.0 (`feat/commercial-configurator-integration`)
+## PR actual — v0.8.1 (`fix/quoter-autofill-cost-center`)
+
+Commits:
+- `4a79759` — **fix(cotizador) autofill Proposal Cost Center**: tras `add_license_to_quotation` + `reload_doc()`
+  (ruta que NO dispara el evento nativo del renglón), invoca `configurator._autofill_cost_center(frm)` +
+  `_suggest_template(frm)` de erpnext_proposals; guard `typeof` (degrada sin error). Reutiliza el resolutor
+  nativo Item/Item Group/Brand; sin lógica paralela. JS puro (`public/js/quotation_microsoft.js`).
+- bump `0.8.0 → 0.8.1` + CHANGELOG + CONTINUITY (este commit).
+
+**Dependencia cross-repo:** dependencia **funcional** de **erpnext_proposals ≥ v0.43.0** (expone
+`configurator._autofill_cost_center`, introducido en v0.43.0 — PR #92, ADR-0038). Compatible con v0.49.0.
+**No** es dependencia de instalación (`required_apps = ["erpnext"]`; guard `typeof` degrada sin erpnext_proposals).
+**Orden de homologación: 1º erpnext_proposals v0.49.0, 2º acti_customs v0.8.1.**
+
+**Homologación:** cambio **solo-JS** → **no** requiere `bench migrate`. Sí `bench build --app acti_customs`
++ `bench --site <site> clear-cache` + refrescar navegador. Validado en GUI de desarrollo (Quotation real con
+Centro de Costos auto-asignado).
+
+**Limitación de pruebas:** acti_customs **no tiene site de pruebas declarado en `/test-guard`**; no se corrió su
+suite por el procedimiento estándar. CI ejecuta descubrimiento de tests + linters (ruff, prettier, eslint, semgrep,
+pip-audit). Validación funcional: flujo end-to-end en GUI por el usuario.
+
+**Deuda documental conocida (no corregida aquí):** `docs/CHANGELOG.md` no registra v0.5.0, v0.6.0 ni v0.8.0
+(publicadas como releases). Fuera de alcance; backfill por decisión posterior.
+
+> El contexto previo (v0.8.0 y anteriores) se conserva abajo como historial.
+
+---
+
+## Historial — v0.8.0 (`feat/commercial-configurator-integration`)
 
 Commits:
 - `1ae7f6a` — **fix Inc-05**: tras `add_license_to_quotation` + `reload_doc()` (ruta server que NO dispara el evento
@@ -17,15 +46,11 @@ Commits:
 - `236729c` — **Inc-03 duración contractual**: campo «Duración del contrato (meses)» en el diálogo (default = término del
   SKU); `cycles_for_duration` + `price_summary(contract_months=)` escalan precio contractual y ciclos; marca la línea
   como excepción vía `erpnext_proposals.apply_line_commitment_exception`. Docs de usuario actualizadas.
-- bump `0.7.0 → 0.8.0` + CONTINUITY (este commit).
+- bump `0.7.0 → 0.8.0` + CONTINUITY.
 
 **Dependencia cross-repo:** requiere **erpnext_proposals v0.47.0** (expone `apply_line_commitment_exception`, el hook
 `proposal_capture_profiles` y `configurator._suggest_template`). **Orden de integración: mergear PRIMERO
 erpnext_proposals (#98), luego este PR.** Degrada sin error si erpnext_proposals no está (try/except + typeof).
-
-**Limitación de pruebas:** acti_customs **no tiene site de pruebas declarado en `/test-guard`**; no se corrió su suite
-por el procedimiento estándar. Validación disponible: pricing read-only (default sin cambios; 36m anual→3 ciclos) +
-flujo end-to-end validado en GUI por el usuario (SAL-QTN real, licenciamiento anual sobre 48/60).
 
 > El contexto previo (v0.7.0 y anteriores) se conserva abajo como historial.
 

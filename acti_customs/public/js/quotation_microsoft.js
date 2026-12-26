@@ -347,13 +347,15 @@ acti_customs.ms.open_dialog = function (frm) {
 						// error si erpnext_proposals no está presente.
 						frm.reload_doc().then(() => {
 							const cfg = (window.erpnext_proposals || {}).configurator;
-							if (
-								cfg &&
-								typeof cfg._suggest_template === "function" &&
-								r.message.item
-							) {
-								cfg._suggest_template(frm, r.message.item);
-							}
+							if (!cfg) return;
+							// Inc-05: sugerencia de plantilla (reconciliador único-o-manual sobre todos los artículos).
+							if (typeof cfg._suggest_template === "function")
+								cfg._suggest_template(frm);
+							// Centro de costos: MISMO reconciliador de erpnext_proposals (reutiliza el resolutor
+							// nativo Item/Item Group/Brand). La ruta reload_doc NO dispara el evento nativo del
+							// renglón, por eso se invoca aquí explícitamente. Degrada sin error si no está presente.
+							if (typeof cfg._autofill_cost_center === "function")
+								cfg._autofill_cost_center(frm);
 						});
 					}
 				});

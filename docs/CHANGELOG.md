@@ -1,5 +1,22 @@
 # Changelog — acti_customs
 
+## [0.8.1] — 2026-12-25
+
+### Fixed
+- **Cotizador Microsoft — autollenado del Centro de Costos al agregar licencia.** Tras
+  `add_license_to_quotation` + `reload_doc()` (ruta que **no** dispara el evento nativo del renglón), el
+  cotizador invoca —además de `_suggest_template`— el reconciliador `configurator._autofill_cost_center` de
+  `erpnext_proposals` (guard `typeof`: degrada sin error si no está presente). Cierra el gap por el que una
+  propuesta de licenciamiento capturada por el cotizador no recibía el **Proposal Cost Center** en la
+  captura. Reutiliza el resolutor nativo Item/Item Group/Brand (`selling_cost_center`); sin lógica paralela.
+  La ruta de Quotation nueva ya reconciliaba por el evento nativo. Dependencia **funcional**:
+  `erpnext_proposals` **≥ v0.43.0** (introduce `_autofill_cost_center`); compatible con v0.49.0. Validado en
+  GUI de desarrollo (Quotation real con Centro de Costos auto-asignado). Requiere `bench build` tras
+  actualizar; sin `bench migrate` (cambio solo-JS).
+
+> Nota: `docs/CHANGELOG.md` no registra entradas para v0.5.0, v0.6.0 ni v0.8.0 (publicadas como releases);
+> es deuda documental previa, fuera del alcance de este cambio.
+
 ## [0.7.0] — 2026-12-07
 
 ### Added
